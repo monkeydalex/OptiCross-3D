@@ -23,6 +23,7 @@ import {
 } from '../types/telecom';
 import { calculateSegmentLossDb } from '../utils/opticalCalculations';
 import { trunkJacketHex } from '../utils/fiberColors';
+import { fiberIdOnPortFace, isPortFaceFree } from '../utils/portFaces';
 
 interface PatchingSimulatorDrawerProps {
   site: TelecomSite;
@@ -74,7 +75,9 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
   const [lengthMeters, setLengthMeters] = useState<number>(5.0);
   const [spliceCount, setSpliceCount] = useState<number>(0);
   const [selectedPathwayId, setSelectedPathwayId] = useState<string>('path-mmr-loop');
-  const [attachToXcId, setAttachToXcId] = useState<string>(selectedCrossConnectId);
+  // Aucun rattachement par défaut : reprendre le circuit affiché ajoutait d'office
+  // la nouvelle fibre à son parcours et faussait son bilan optique.
+  const [attachToXcId, setAttachToXcId] = useState<string>('');
   const [customLabel, setCustomLabel] = useState<string>('');
 
   // New End-to-End Cross-Connect order creation state
@@ -127,12 +130,14 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
   const selectedSourcePort = sourceEq?.ports.find((p) => p.id === sourcePortId);
   const selectedTargetPort = targetEq?.ports.find((p) => p.id === targetPortId);
 
-  const sourceConnectedFiber = selectedSourcePort?.connectedFiberId
-    ? site.fibers.find((f) => f.id === selectedSourcePort.connectedFiberId)
-    : undefined;
-  const targetConnectedFiber = selectedTargetPort?.connectedFiberId
-    ? site.fibers.find((f) => f.id === selectedTargetPort.connectedFiberId)
-    : undefined;
+  // Fibre déjà branchée sur la face qu'utiliserait ce type de câble
+  // (tiroir : rocade derrière, jarretière devant)
+  const fiberOnFace = (eq: typeof sourceEq | undefined, port: typeof selectedSourcePort) => {
+    const fiberId = eq && port ? fiberIdOnPortFace(eq, port, cableKind) : undefined;
+    return fiberId ? site.fibers.find((f) => f.id === fiberId) : undefined;
+  };
+  const sourceConnectedFiber = fiberOnFace(sourceEq, selectedSourcePort);
+  const targetConnectedFiber = fiberOnFace(targetEq, selectedTargetPort);
 
   const isSameRoom = sourceRoom?.id === targetRoom?.id;
   const isMmrRoom = sourceRoom?.type === 'mmr' && targetRoom?.type === 'mmr';
@@ -140,31 +145,32 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
   // Auto-select first FREE port when equipment changes
   useEffect(() => {
     if (sourceEq && !sourceEq.ports.some((p) => p.id === sourcePortId)) {
-      const freePort = sourceEq.ports.find((p) => p.status === 'free') || sourceEq.ports[0];
+      const freePort =
+        sourceEq.ports.find((p) => isPortFaceFree(sourceEq, p, cableKind)) || sourceEq.ports[0];
       if (freePort) {
         setSourcePortId(freePort.id);
         setConnectorA(freePort.connector);
       }
     }
-  }, [sourceEq, sourcePortId]);
+  }, [sourceEq, sourcePortId, cableKind]);
 
   useEffect(() => {
     if (targetEq && !targetEq.ports.some((p) => p.id === targetPortId)) {
       const freePort =
-        targetEq.ports.find((p) => p.status === 'free' && p.id !== sourcePortId) ||
+        targetEq.ports.find((p) => isPortFaceFree(targetEq, p, cableKind) && p.id !== sourcePortId) ||
         targetEq.ports[0];
       if (freePort) {
         setTargetPortId(freePort.id);
         setConnectorB(freePort.connector);
       }
     }
-  }, [targetEq, targetPortId, sourcePortId]);
+  }, [targetEq, targetPortId, sourcePortId, cableKind]);
 
   // Strict Telecom & Port Occupancy Validation Rules:
   let ruleValidationError: string | null = null;
-  if (selectedSourcePort?.status === 'connected') {
+  if (selectedSourcePort && sourceConnectedFiber) {
     ruleValidationError = `Port de Départ occupé : ${sourceEq.code} ${selectedSourcePort.label} est déjà relié par "${sourceConnectedFiber?.code || 'une fibre'}". Cliquez sur "Débrancher ce port" ou choisissez un port libre (vert).`;
-  } else if (selectedTargetPort?.status === 'connected') {
+  } else if (selectedTargetPort && targetConnectedFiber) {
     ruleValidationError = `Port d'Arrivée occupé : ${targetEq.code} ${selectedTargetPort.label} est déjà relié par "${targetConnectedFiber?.code || 'une fibre'}". Cliquez sur "Débrancher ce port" ou choisissez un port libre (vert).`;
   } else if (sourcePortId && targetPortId && sourcePortId === targetPortId) {
     ruleValidationError =
@@ -197,7 +203,12 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
 
     const srcPort = sourceEq.ports.find((p) => p.id === sourcePortId);
     const dstPort = targetEq.ports.find((p) => p.id === targetPortId);
-    if (!srcPort || !dstPort || srcPort.status === 'connected' || dstPort.status === 'connected') {
+    if (
+      !srcPort ||
+      !dstPort ||
+      !isPortFaceFree(sourceEq, srcPort, cableKind) ||
+      !isPortFaceFree(targetEq, dstPort, cableKind)
+    ) {
       return;
     }
 
@@ -571,7 +582,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
               {site.equipments.map((eq) => {
                 const rk = site.racks.find((r) => r.id === eq.rackId);
                 const rm = site.rooms.find((room) => room.id === rk?.roomId);
-                const freeCnt = eq.ports.filter((p) => p.status === 'free').length;
+                const freeCnt = eq.ports.filter((p) => isPortFaceFree(eq, p, cableKind)).length;
                 return (
                   <option key={eq.id} value={eq.id}>
                     [{rm?.code} · {rk?.code}] {eq.name} ({freeCnt} ports libres)
@@ -594,7 +605,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
               <div className="grid grid-cols-6 gap-1.5">
                 {sourceEq.ports.map((p) => {
                   const isSelected = p.id === sourcePortId;
-                  const isOccupied = p.status === 'connected';
+                  const isOccupied = !isPortFaceFree(sourceEq, p, cableKind);
                   return (
                     <button
                       key={p.id}
@@ -627,7 +638,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
             </div>
 
             {/* If Selected Source Port is Occupied -> Direct Clean Disconnect Box! */}
-            {selectedSourcePort?.status === 'connected' && sourceConnectedFiber && (
+            {selectedSourcePort && sourceConnectedFiber && (
               <div className="p-2.5 rounded-lg bg-amber-950/40 border border-amber-500/50 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[11px] font-bold text-amber-300">
@@ -670,7 +681,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
               {site.equipments.map((eq) => {
                 const rk = site.racks.find((r) => r.id === eq.rackId);
                 const rm = site.rooms.find((room) => room.id === rk?.roomId);
-                const freeCnt = eq.ports.filter((p) => p.status === 'free').length;
+                const freeCnt = eq.ports.filter((p) => isPortFaceFree(eq, p, cableKind)).length;
                 return (
                   <option key={eq.id} value={eq.id}>
                     [{rm?.code} · {rk?.code}] {eq.name} ({freeCnt} ports libres)
@@ -692,7 +703,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
               <div className="grid grid-cols-6 gap-1.5">
                 {targetEq.ports.map((p) => {
                   const isSelected = p.id === targetPortId;
-                  const isOccupied = p.status === 'connected';
+                  const isOccupied = !isPortFaceFree(targetEq, p, cableKind);
                   const isSameAsSource = p.id === sourcePortId;
                   return (
                     <button
@@ -726,7 +737,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
             </div>
 
             {/* If Selected Target Port is Occupied -> Direct Clean Disconnect Box! */}
-            {selectedTargetPort?.status === 'connected' && targetConnectedFiber && (
+            {selectedTargetPort && targetConnectedFiber && (
               <div className="p-2.5 rounded-lg bg-amber-950/40 border border-amber-500/50 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[11px] font-bold text-amber-300">

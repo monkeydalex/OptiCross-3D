@@ -1314,7 +1314,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
           const pzRear = -chassisD / 2 - 0.08;
 
           const isPartOfHighlightedChain =
-            port.connectedFiberId && highlightedSet.has(port.connectedFiberId);
+            (port.connectedFiberId && highlightedSet.has(port.connectedFiberId)) ||
+            (port.rearConnectedFiberId && highlightedSet.has(port.rearConnectedFiberId));
           const isPatchDraftSource =
             patchingDraftSource?.equipmentId === eq.id &&
             patchingDraftSource?.portId === port.id;

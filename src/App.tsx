@@ -50,6 +50,7 @@ import { PatchingSimulatorDrawer } from './components/PatchingSimulatorDrawer';
 import { LibraryInventoryModal } from './components/LibraryInventoryModal';
 import { EntityEditorDrawer } from './components/EntityEditorDrawer';
 import { trunkJacketHex } from './utils/fiberColors';
+import { isPortFaceFree } from './utils/portFaces';
 import {
   downloadPdfEngineeringReport,
   downloadSvgEngineeringDiagram,
@@ -276,15 +277,6 @@ export default function App() {
     const dstPort = clickedPort;
     if (!srcPort || !dstPort) return;
 
-    // Double-check neither port is occupied
-    if (srcPort.status === 'connected' || dstPort.status === 'connected') {
-      setPatchingBannerMsg({
-        text: 'Impossible de brasser sur un port déjà occupé. Débranchez-le proprement avant.',
-        tone: 'warning',
-      });
-      return;
-    }
-
     const isSameRoom = srcRoom?.id === dstRoom?.id;
     const isMmr = srcRoom?.type === 'mmr' && dstRoom?.type === 'mmr';
     // Numéro libre : fibers.length + 1 redonnait un code déjà pris après un débranchement
@@ -311,6 +303,16 @@ export default function App() {
       : isMmr && srcRack?.id !== dstRack?.id
       ? 'cross_connect_jumper'
       : 'patch_cord';
+
+    // Double-check neither port is occupied, on the face this fiber uses
+    // (a tiroir takes its rocade at the rear and its jarretière at the front)
+    if (!isPortFaceFree(srcEq, srcPort, kind) || !isPortFaceFree(dstEq, dstPort, kind)) {
+      setPatchingBannerMsg({
+        text: 'Impossible de brasser sur un port déjà occupé. Débranchez-le proprement avant.',
+        tone: 'warning',
+      });
+      return;
+    }
 
     // Capacité de la rocade : celle du tiroir d'extrémité (12FO côté client, 24FO côté opérateur)
     const trunkCapacity = srcEq.trunkCapacity || dstEq.trunkCapacity || '24FO';
@@ -399,7 +401,13 @@ export default function App() {
       setCustomTracedFiberIds(null);
       setSelectedCrossConnectId(attachToCrossConnectId);
     } else {
-      setCustomTracedFiberIds([newFiber.id]);
+      // Afficher le parcours que la nouvelle fibre prolonge (ex. jarretière + rocade
+      // sur le même port de tiroir), pas seulement la fibre seule
+      const chain = traceEndToEndChainFromPortOrFiber(
+        { ...site, fibers: [...site.fibers, newFiber] },
+        newFiber.id
+      );
+      setCustomTracedFiberIds(chain.length > 0 ? chain : [newFiber.id]);
     }
   };
 

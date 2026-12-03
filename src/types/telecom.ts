@@ -59,7 +59,8 @@ export interface Port {
   wavelengthNm: number;
   txPowerDbm?: number;
   rxSensitivityDbm?: number;
-  connectedFiberId?: string;
+  connectedFiberId?: string; // face avant (ou unique face d'un équipement actif)
+  rearConnectedFiberId?: string; // face arrière d'un tiroir : rocade
   pairedInternalPortId?: string;
   customAttributes: CustomAttribute[];
 }

@@ -1,4 +1,5 @@
 import { TelecomSite, Port, ConnectorType } from '../types/telecom';
+import { faceForFiberKind } from '../utils/portFaces';
 
 function createPorts(
   prefix: string,
@@ -1007,20 +1008,25 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
   ],
 };
 
-// Synchronize initial port statuses with initial fibers
+// Synchronize initial port statuses with initial fibers.
+// Sur un tiroir, la jarretière occupe la face avant et la rocade la face arrière :
+// `status` et `connectedFiberId` décrivent la face avant, `rearConnectedFiberId` la face arrière.
 export function syncSitePortStatuses(site: TelecomSite): TelecomSite {
   const updatedEquipments = site.equipments.map((eq) => ({
     ...eq,
     ports: eq.ports.map((port) => {
-      const connectedFiber = site.fibers.find(
+      const fibersOnPort = site.fibers.filter(
         (f) =>
           (f.sourceEquipmentId === eq.id && f.sourcePortId === port.id) ||
           (f.targetEquipmentId === eq.id && f.targetPortId === port.id)
       );
+      const frontFiber = fibersOnPort.find((f) => faceForFiberKind(eq, f.kind) === 'front');
+      const rearFiber = fibersOnPort.find((f) => faceForFiberKind(eq, f.kind) === 'rear');
       return {
         ...port,
-        status: connectedFiber ? ('connected' as const) : port.status === 'connected' ? ('free' as const) : port.status,
-        connectedFiberId: connectedFiber ? connectedFiber.id : undefined,
+        status: frontFiber ? ('connected' as const) : port.status === 'connected' ? ('free' as const) : port.status,
+        connectedFiberId: frontFiber?.id,
+        rearConnectedFiberId: rearFiber?.id,
       };
     }),
   }));
