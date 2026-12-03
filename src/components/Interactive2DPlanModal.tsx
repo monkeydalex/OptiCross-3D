@@ -22,6 +22,7 @@ import {
   CALEPINAGE_ROWS,
   CALEPINAGE_ROW_INFO,
   buildRoomCalepinageMatrix,
+  isRackFlipped,
 } from '../utils/calepinageUtils';
 import {
   downloadSvgEngineeringDiagram,
@@ -542,7 +543,7 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
                       const hasActiveHop = budget.hops.some(
                         (h) => h.sourceRack.id === rk.id || h.targetRack.id === rk.id
                       );
-                      const isFlipped = Math.abs(rk.rotationY) > 0.1 || rk.calepinage.tileRow >= 5;
+                      const isFlipped = isRackFlipped(rk);
                       const tileShort = `${rk.calepinage.tileColumn}-${String(
                         rk.calepinage.tileRow
                       ).padStart(2, '0')}`;
@@ -1092,10 +1093,9 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
                                     const occRack: Rack | undefined = cell.occupyingRack;
                                     const isSelectedRack =
                                       occRack && occRack.id === currentRack?.id;
-                                    const isRackFlipped =
+                                    const occRackFlipped =
                                       occRack &&
-                                      (Math.abs(occRack.rotationY) > 0.1 ||
-                                        occRack.calepinage.tileRow >= 5);
+                                      isRackFlipped(occRack);
 
                                     return (
                                       <td
@@ -1128,12 +1128,12 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
                                             {/* Top Edge of Rack Tile */}
                                             <div
                                               className={`text-[8px] font-mono font-bold uppercase rounded-xs px-1 py-0.5 ${
-                                                isRackFlipped
+                                                occRackFlipped
                                                   ? 'bg-amber-500 text-slate-950'
                                                   : 'bg-sky-600 text-white'
                                               }`}
                                             >
-                                              {isRackFlipped
+                                              {occRackFlipped
                                                 ? '▲ AVANT (Jarretières)'
                                                 : '▲ ARRIÈRE (Rocade)'}
                                             </div>
@@ -1151,12 +1151,12 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
                                             {/* Bottom Edge of Rack Tile */}
                                             <div
                                               className={`text-[8px] font-mono font-bold uppercase rounded-xs px-1 py-0.5 ${
-                                                isRackFlipped
+                                                occRackFlipped
                                                   ? 'bg-sky-600 text-white'
                                                   : 'bg-amber-500 text-slate-950'
                                               }`}
                                             >
-                                              {isRackFlipped
+                                              {occRackFlipped
                                                 ? '▼ ARRIÈRE (Rocade)'
                                                 : '▼ AVANT (Jarretières)'}
                                             </div>

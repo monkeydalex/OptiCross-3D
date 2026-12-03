@@ -1,4 +1,4 @@
-import { Room, Rack, RackCalepinage } from '../types/telecom';
+import { Room, Rack, RackCalepinage, TelecomSite } from '../types/telecom';
 
 export const CALEPINAGE_COLUMNS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 export const CALEPINAGE_ROWS = [1, 2, 3, 4, 5, 6] as const;
@@ -60,6 +60,36 @@ export interface FloorTileCell {
   worldZ: number;
   zoneType: 'rear_corridor' | 'rack_row_north' | 'front_aisle' | 'rack_row_south';
   occupyingRack?: Rack;
+}
+
+// Sens d'une baie : la face avant regarde le sud (+Z) quand rotationY = 0, le nord quand elle vaut π.
+export function isRackFlipped(rack: Pick<Rack, 'rotationY'>): boolean {
+  return Math.abs(rack.rotationY) > 0.1;
+}
+
+// Les baies ouvrent leur face avant sur l'allée centrale (lignes 03-04) :
+// rangée nord (lignes 1 à 3) → avant au sud ; rangée sud (lignes 4 à 6) → avant au nord.
+export function rotationForTileRow(tileRow: number): number {
+  return tileRow <= 3 ? 0 : Math.PI;
+}
+
+// Baie posée sur une dalle d'une salle (null si la dalle est libre ou porte la baie ignorée)
+export function findTileOccupant(
+  site: TelecomSite,
+  roomId: string,
+  tileColumn: string,
+  tileRow: number,
+  ignoreRackId?: string
+): Rack | null {
+  return (
+    site.racks.find(
+      (rk) =>
+        rk.roomId === roomId &&
+        rk.id !== ignoreRackId &&
+        rk.calepinage.tileColumn === tileColumn &&
+        rk.calepinage.tileRow === tileRow
+    ) ?? null
+  );
 }
 
 /**
@@ -232,6 +262,8 @@ export function relocateRackToTile(
     widthM: 0.6,
     depthM: 0.6,
     position3D: newPos3D,
+    // Le sens suit la dalle, comme la fiche de calepinage (sinon 2D et 3D se contredisent)
+    rotationY: rotationForTileRow(computed.tileRow),
     calepinage: updatedCalepinage,
   };
 }
@@ -240,7 +272,7 @@ export function relocateRackToTile(
  * Inverts a Rack's Baie Avant / Baie Arrière orientation (180° flip) while keeping it on its 60x60cm tile.
  */
 export function flipRackFrontRearOrientation(rack: Rack): Rack {
-  const newRotY = Math.abs(rack.rotationY) > 0.1 ? 0 : Math.PI;
+  const newRotY = isRackFlipped(rack) ? 0 : Math.PI;
   const isFlipped = Math.abs(newRotY) > 0.1;
 
   const frontFaceLabel = isFlipped

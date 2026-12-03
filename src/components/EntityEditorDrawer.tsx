@@ -27,8 +27,8 @@ import {
   CALEPINAGE_COLUMNS,
   CALEPINAGE_ROWS,
   relocateRackToTile,
-  worldPositionToTile,
   flipRackFrontRearOrientation,
+  findTileOccupant,
 } from '../utils/calepinageUtils';
 import { describeRackSlotProblem, findRackSlotProblem } from '../utils/rackSlots';
 
@@ -55,6 +55,8 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
   const [newAttrVal, setNewAttrVal] = useState('');
   // Refus de position U, rattaché à l'équipement concerné (pour ne pas l'afficher sur un autre)
   const [uPositionError, setUPositionError] = useState<{ eqId: string; text: string } | null>(null);
+  // Refus de dalle déjà occupée, rattaché à la baie concernée
+  const [rackTileError, setRackTileError] = useState<{ rackId: string; text: string } | null>(null);
 
   const currentRef: SelectedEntityRef = selectedEntity || {
     kind: 'site',
@@ -326,6 +328,19 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
     currentRef.kind === 'room' ? site.rooms.find((r) => r.id === currentRef.id) : undefined;
   const rackObj =
     currentRef.kind === 'rack' ? site.racks.find((r) => r.id === currentRef.id) : undefined;
+  const isTileFreeFor = (tileColumn: string, tileRow: number): boolean => {
+    if (!rackObj) return false;
+    const occupant = findTileOccupant(site, rackObj.roomId, tileColumn, tileRow, rackObj.id);
+    if (occupant) {
+      setRackTileError({
+        rackId: rackObj.id,
+        text: `Dalle ${tileColumn}-${String(tileRow).padStart(2, '0')} déjà occupée par ${occupant.code}.`,
+      });
+      return false;
+    }
+    setRackTileError(null);
+    return true;
+  };
   const eqObj =
     currentRef.kind === 'equipment'
       ? site.equipments.find((e) => e.id === currentRef.id)
@@ -682,6 +697,7 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
                     value={rackObj.calepinage.tileColumn}
                     onChange={(e) => {
                       const newCol = e.target.value;
+                      if (!isTileFreeFor(newCol, rackObj.calepinage.tileRow)) return;
                       onUpdateSite((prev) => {
                         const rm = prev.rooms.find((r) => r.id === rackObj.roomId);
                         if (!rm) return prev;
@@ -713,6 +729,7 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
                     value={rackObj.calepinage.tileRow}
                     onChange={(e) => {
                       const newRow = Number(e.target.value);
+                      if (!isTileFreeFor(rackObj.calepinage.tileColumn, newRow)) return;
                       onUpdateSite((prev) => {
                         const rm = prev.rooms.find((r) => r.id === rackObj.roomId);
                         if (!rm) return prev;
@@ -735,6 +752,9 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
                     ))}
                   </select>
                 </div>
+                {rackTileError?.rackId === rackObj.id && (
+                  <p className="col-span-2 text-[11px] text-rose-300">{rackTileError.text}</p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -881,99 +901,11 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
                 />
               </div>
 
-              {/* Fine 3D X/Z Sliders */}
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <div>
-                  <label className="block text-[11px] font-mono text-slate-400 mb-1">
-                    Coord 3D X : {rackObj.position3D[0].toFixed(2)} m
-                  </label>
-                  <input
-                    type="range"
-                    min={-10}
-                    max={10}
-                    step={0.1}
-                    value={rackObj.position3D[0]}
-                    onChange={(e) => {
-                      const newX = Number(e.target.value);
-                      onUpdateSite((prev) => {
-                        const rm = prev.rooms.find((r) => r.id === rackObj.roomId);
-                        return {
-                          ...prev,
-                          racks: prev.racks.map((rk) => {
-                            if (rk.id !== rackObj.id) return rk;
-                            const nextPos: [number, number, number] = [
-                              newX,
-                              rk.position3D[1],
-                              rk.position3D[2],
-                            ];
-                            const tileInfo = rm
-                              ? worldPositionToTile(rm, nextPos)
-                              : null;
-                            return {
-                              ...rk,
-                              position3D: nextPos,
-                              calepinage: tileInfo
-                                ? {
-                                    ...rk.calepinage,
-                                    tileColumn: tileInfo.tileColumn,
-                                    tileRow: tileInfo.tileRow,
-                                    tileRangeLabel: tileInfo.tileRangeLabel,
-                                  }
-                                : rk.calepinage,
-                            };
-                          }),
-                        };
-                      });
-                    }}
-                    className="w-full accent-amber-500 cursor-pointer"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-mono text-slate-400 mb-1">
-                    Coord 3D Z : {rackObj.position3D[2].toFixed(2)} m
-                  </label>
-                  <input
-                    type="range"
-                    min={-3.5}
-                    max={3.5}
-                    step={0.1}
-                    value={rackObj.position3D[2]}
-                    onChange={(e) => {
-                      const newZ = Number(e.target.value);
-                      onUpdateSite((prev) => {
-                        const rm = prev.rooms.find((r) => r.id === rackObj.roomId);
-                        return {
-                          ...prev,
-                          racks: prev.racks.map((rk) => {
-                            if (rk.id !== rackObj.id) return rk;
-                            const nextPos: [number, number, number] = [
-                              rk.position3D[0],
-                              rk.position3D[1],
-                              newZ,
-                            ];
-                            const tileInfo = rm
-                              ? worldPositionToTile(rm, nextPos)
-                              : null;
-                            return {
-                              ...rk,
-                              position3D: nextPos,
-                              calepinage: tileInfo
-                                ? {
-                                    ...rk.calepinage,
-                                    tileColumn: tileInfo.tileColumn,
-                                    tileRow: tileInfo.tileRow,
-                                    tileRangeLabel: tileInfo.tileRangeLabel,
-                                  }
-                                : rk.calepinage,
-                            };
-                          }),
-                        };
-                      });
-                    }}
-                    className="w-full accent-amber-500 cursor-pointer"
-                  />
-                </div>
-              </div>
+              {/* Position 3D : déduite de la dalle (plus de déplacement libre hors calepinage) */}
+              <p className="text-[11px] font-mono text-slate-400 pt-1">
+                Position 3D : x {rackObj.position3D[0].toFixed(2)} m · z {rackObj.position3D[2].toFixed(2)} m
+                (déduite de la dalle ; la face avant se tourne vers l&apos;allée selon la ligne).
+              </p>
             </div>
           </div>
         )}

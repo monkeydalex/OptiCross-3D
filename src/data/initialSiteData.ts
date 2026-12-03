@@ -141,7 +141,7 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
       code: 'BAIE-OP-02',
       uTotal: 42,
       position3D: [-7.5, 0, 1.92],
-      rotationY: 0,
+      rotationY: Math.PI, // rangée sud : face avant tournée vers l'allée (nord)
       widthM: 0.6,
       depthM: 0.6,
       heightM: 2.1,
@@ -270,7 +270,7 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
       code: 'BAIE-CLIENT-02',
       uTotal: 42,
       position3D: [7.5, 0, 1.92],
-      rotationY: 0,
+      rotationY: Math.PI, // rangée sud : face avant tournée vers l'allée (nord)
       widthM: 0.6,
       depthM: 0.6,
       heightM: 2.1,

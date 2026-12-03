@@ -21,6 +21,8 @@ import {
   CALEPINAGE_ROWS,
   tileToWorldPosition,
   worldPositionToTile,
+  findTileOccupant,
+  rotationForTileRow,
 } from '../utils/calepinageUtils';
 import { isPortInUse } from '../utils/portFaces';
 import { describeRackSlotProblem, findRackSlotProblem } from '../utils/rackSlots';
@@ -107,9 +109,12 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
     setActiveTab('catalog');
   };
 
+  // Une dalle ne porte qu'une baie (la dalle proposée par défaut, MMR E-03, est déjà prise)
+  const newRackOccupant = findTileOccupant(site, newRackRoomId, newRackCol, newRackRow);
+
   const handleAddNewRack = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRackName.trim()) return;
+    if (!newRackName.trim() || newRackOccupant) return;
     const room = site.rooms.find((r) => r.id === newRackRoomId) || site.rooms[0];
     const pos3D = tileToWorldPosition(room, newRackCol, newRackRow);
     const tileInfo = worldPositionToTile(room, pos3D);
@@ -121,7 +126,8 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
       code: newRackCode.trim() || `BAIE-${site.racks.length + 1}`,
       uTotal: 42,
       position3D: pos3D,
-      rotationY: 0,
+      // Face avant tournée vers l'allée, comme l'indique la fiche de calepinage
+      rotationY: rotationForTileRow(tileInfo.tileRow),
       widthM: 0.6,
       depthM: 0.6,
       heightM: 2.1,
@@ -685,9 +691,16 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                   </div>
                 </div>
 
+                {newRackOccupant && (
+                  <p className="text-[11px] text-rose-300">
+                    Dalle {newRackCol}-{String(newRackRow).padStart(2, '0')} déjà occupée par{' '}
+                    {newRackOccupant.code}. Choisissez une dalle libre.
+                  </p>
+                )}
                 <button
                   type="submit"
-                  className="w-full py-2.5 px-4 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs rounded-lg transition-colors"
+                  disabled={newRackOccupant !== null}
+                  className="w-full py-2.5 px-4 bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold text-xs rounded-lg transition-colors"
                 >
                   Ajouter la Baie 42U sur la Dalle {newRackCol}-{String(newRackRow).padStart(2, '0')}
                 </button>
