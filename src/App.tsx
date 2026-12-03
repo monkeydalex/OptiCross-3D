@@ -12,6 +12,7 @@ import {
   Save,
   FolderOpen,
   RotateCcw,
+  RefreshCw,
   Grid3X3,
   Unplug,
   CheckCircle2,
@@ -61,6 +62,8 @@ import {
   parseSiteFile,
   saveSiteToBrowser,
 } from './utils/sitePersistence';
+import { useAppUpdate } from './hooks/useAppUpdate';
+import { formatBuildDate } from './utils/appVersion';
 import {
   downloadPdfEngineeringReport,
   downloadSvgEngineeringDiagram,
@@ -394,6 +397,20 @@ export default function App() {
   };
 
   const siteFileInputRef = useRef<HTMLInputElement | null>(null);
+  const appUpdate = useAppUpdate();
+
+  const handleCheckForUpdate = async () => {
+    const result = await appUpdate.checkNow();
+    if (result === 'up-to-date') {
+      setPatchingBannerMsg({ text: 'Vous utilisez la dernière version.', tone: 'success' });
+    } else if (result === 'unreachable') {
+      setPatchingBannerMsg({
+        text: 'Vérification impossible : pas de connexion. La mise à jour se fera à la prochaine connexion.',
+        tone: 'warning',
+      });
+    }
+    else setPatchingBannerMsg(null); // 'available' : le bandeau de mise à jour prend le relais
+  };
 
   // Remplace le site affiché (fichier ouvert ou site d'exemple) et repart d'une sélection neutre
   const replaceSite = (next: TelecomSite) => {
@@ -757,6 +774,23 @@ export default function App() {
                   <RotateCcw className="w-4 h-4 text-rose-400" />
                 </button>
               </div>
+
+              <div className="pt-1 mt-1 border-t border-slate-800">
+                <button
+                  onClick={() => {
+                    setActiveOverlay('none');
+                    void handleCheckForUpdate();
+                  }}
+                  className="w-full text-left px-3 py-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 rounded-lg flex items-center justify-between"
+                >
+                  <span>Vérifier les mises à jour</span>
+                  <RefreshCw className="w-4 h-4 text-slate-400" />
+                </button>
+                <div className="px-3 pb-1.5 text-[10px] font-mono text-slate-500">
+                  Version du {formatBuildDate(appUpdate.current.builtAt)} ({appUpdate.current.version})
+                  {!navigator.onLine && <span className="text-amber-400"> · Hors ligne</span>}
+                </div>
+              </div>
             </div>
           )}
           <input
@@ -772,6 +806,31 @@ export default function App() {
           />
         </div>
       </header>
+
+      {/* Nouvelle version publiée : proposer de recharger (le travail est sauvegardé automatiquement) */}
+      {appUpdate.showBanner && appUpdate.latest && (
+        <div
+          role="status"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100%-2rem)] flex flex-wrap items-center gap-3 px-4 py-2.5 bg-sky-950/95 border border-sky-500/60 rounded-xl shadow-2xl text-xs text-sky-100"
+        >
+          <RefreshCw className="w-4 h-4 text-sky-300 shrink-0" />
+          <span>
+            Nouvelle version disponible (du {formatBuildDate(appUpdate.latest.builtAt)}). Votre travail est
+            sauvegardé.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => window.location.reload()}
+              className="px-3 py-1 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold rounded-lg"
+            >
+              Mettre à jour
+            </button>
+            <button onClick={appUpdate.dismiss} className="px-2 py-1 text-sky-200 hover:text-white">
+              Plus tard
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Navigation mobile : la barre du haut masque les liens sous 768 px */}
       <nav className="md:hidden flex items-center gap-5 overflow-x-auto px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border-b border-slate-800 z-30 shrink-0">

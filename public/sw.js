@@ -53,6 +53,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Fichier de version : toujours demandé au réseau, jamais servi depuis le cache,
+  // sinon l'application ne verrait jamais qu'une nouvelle version est en ligne.
+  if (url.origin === self.location.origin && url.pathname.endsWith('/version.json')) return;
+
   const isFont = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (url.origin !== self.location.origin && !isFont) return;
 
