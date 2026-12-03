@@ -1,0 +1,64 @@
+import { describe, expect, test } from 'bun:test';
+import { INITIAL_TELECOM_SITE, syncSitePortStatuses } from '../data/initialSiteData';
+import {
+  buildOpticalBudgetForFibers,
+  calculateSegmentLossDb,
+  traceEndToEndChainFromPortOrFiber,
+} from './opticalCalculations';
+import { relocateRackToTile, tileToWorldPosition, worldPositionToTile } from './calepinageUtils';
+
+const site = syncSitePortStatuses(INITIAL_TELECOM_SITE);
+const xc1 = site.crossConnects.find((xc) => xc.id === 'xc-circuit-01');
+
+describe('bilan optique', () => {
+  test('cross-connect bi-fibre XC-BIFIBRE-001 : 92,5 m, -1,69 dB, RX 0,31 dBm', () => {
+    if (!xc1) throw new Error('XC-BIFIBRE-001 introuvable');
+    const budget = buildOpticalBudgetForFibers(site, xc1.fiberIds);
+    expect(budget.hops).toHaveLength(5);
+    expect(budget.totalLengthMeters).toBe(92.5);
+    expect(budget.totalAttenuationDb).toBeCloseTo(1.69, 2);
+    expect(budget.rxPowerDbm).toBeCloseTo(0.31, 2);
+  });
+
+  test('la perte calculée croît avec la longueur et les épissures', () => {
+    const court = calculateSegmentLossDb('OS2', 1310, 10, 'LC/APC', 'LC/APC', 0);
+    const long = calculateSegmentLossDb('OS2', 1310, 2000, 'LC/APC', 'LC/APC', 0);
+    const epissures = calculateSegmentLossDb('OS2', 1310, 10, 'LC/APC', 'LC/APC', 4);
+    expect(long).toBeGreaterThan(court);
+    expect(epissures).toBeGreaterThan(court);
+  });
+});
+
+describe('traçage de bout en bout', () => {
+  test('depuis la jarretière cross-connect, on retrouve tout le circuit XC-BIFIBRE-001', () => {
+    expect(traceEndToEndChainFromPortOrFiber(site, 'fib-xc1-hop3')).toEqual(xc1?.fiberIds ?? []);
+  });
+
+  test("l'uplink PE → SWAG reste une liaison à part", () => {
+    expect(traceEndToEndChainFromPortOrFiber(site, 'fib-pe-swag-uplink')).toEqual([
+      'fib-pe-swag-uplink',
+    ]);
+  });
+});
+
+describe('calepinage 60×60 cm', () => {
+  const room = site.rooms.find((r) => r.id === 'room-operator');
+
+  test('dalle → position 3D → dalle redonne la même dalle', () => {
+    if (!room) throw new Error('Salle opérateur introuvable');
+    for (const col of ['A', 'C', 'F']) {
+      for (const row of [1, 3, 6]) {
+        const tile = worldPositionToTile(room, tileToWorldPosition(room, col, row));
+        expect([tile.tileColumn, tile.tileRow]).toEqual([col, row]);
+      }
+    }
+  });
+
+  test('déplacer une baie met à jour sa position et sa fiche de calepinage', () => {
+    const rack = site.racks.find((r) => r.id === 'rack-sfr-01');
+    if (!room || !rack) throw new Error('Données de référence introuvables');
+    const moved = relocateRackToTile(rack, room, 'E', 3);
+    expect(moved.position3D).toEqual(tileToWorldPosition(room, 'E', 3));
+    expect([moved.calepinage.tileColumn, moved.calepinage.tileRow]).toEqual(['E', 3]);
+  });
+});

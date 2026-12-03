@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
+    "strict": true,
     "experimentalDecorators": true,
     "useDefineForClassFields": false,
     "module": "ESNext",
@@ -23,5 +24,8 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  }
+  },
+  // Les tests (bun test) importent « bun:test », dont les types ne sont pas installés :
+  // ils sont exécutés par Bun mais exclus de la vérification de types de l'application.
+  "exclude": ["node_modules", "dist", "**/*.test.ts"]
 }

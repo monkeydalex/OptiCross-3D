@@ -71,14 +71,10 @@ export function tileToWorldPosition(
   tileColumn: string,
   tileRow: number
 ): [number, number, number] {
+  const foundIdx = CALEPINAGE_COLUMNS.findIndex((col) => col === tileColumn);
   const colIdx = Math.max(
     0,
-    Math.min(
-      CALEPINAGE_COLUMNS.length - 1,
-      CALEPINAGE_COLUMNS.indexOf(tileColumn as any) !== -1
-        ? CALEPINAGE_COLUMNS.indexOf(tileColumn as any)
-        : 2
-    )
+    Math.min(CALEPINAGE_COLUMNS.length - 1, foundIdx !== -1 ? foundIdx : 2)
   );
   const rowIdx = Math.max(0, Math.min(CALEPINAGE_ROWS.length - 1, tileRow - 1));
 
