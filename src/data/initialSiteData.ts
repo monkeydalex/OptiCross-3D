@@ -528,6 +528,59 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
         { id: 'pw4-1', key: 'Usage', value: 'Acheminement Rocade 12FO Client et Jarretières intra-salle entre baies Client' },
       ],
     },
+    // --- CHEMINS SOUS FAUX PLANCHER (plénum de 60 cm, fond des chemins à -45 cm) ---
+    {
+      id: 'uf-spine',
+      name: 'Chemin Sous Faux Plancher Inter-Salles (Allée Centrale — Rocades)',
+      code: 'CDC-SOL-ROCADES',
+      type: 'underfloor_tray',
+      waypoints: [
+        [-8.2, -0.45, 0],
+        [-3.8, -0.45, 0],
+        [0, -0.45, 0],
+        [3.8, -0.45, 0],
+        [8.2, -0.45, 0],
+      ],
+      widthCm: 50,
+      heightCm: 15,
+      capacityFibers: 1440,
+      colorHex: '#94a3b8',
+      customAttributes: [
+        { id: 'uf1-1', key: 'Usage', value: 'Rocades inter-salles sous le faux plancher (dalles 60×60 cm)' },
+      ],
+    },
+    {
+      id: 'uf-op-branch',
+      name: 'Chemin Sous Faux Plancher Salle Opérateur',
+      code: 'CDC-SOL-OP',
+      type: 'underfloor_tray',
+      waypoints: [
+        [-7.5, -0.45, -2.4],
+        [-7.5, -0.45, 0],
+        [-7.5, -0.45, 2.4],
+      ],
+      widthCm: 40,
+      heightCm: 15,
+      capacityFibers: 720,
+      colorHex: '#94a3b8',
+      customAttributes: [{ id: 'uf2-1', key: 'Usage', value: 'Desserte sous plancher des baies opérateur' }],
+    },
+    {
+      id: 'uf-cl-branch',
+      name: 'Chemin Sous Faux Plancher Salle Client',
+      code: 'CDC-SOL-CLI',
+      type: 'underfloor_tray',
+      waypoints: [
+        [7.5, -0.45, -2.4],
+        [7.5, -0.45, 0],
+        [7.5, -0.45, 2.4],
+      ],
+      widthCm: 40,
+      heightCm: 15,
+      capacityFibers: 720,
+      colorHex: '#94a3b8',
+      customAttributes: [{ id: 'uf3-1', key: 'Usage', value: 'Desserte sous plancher des baies client' }],
+    },
   ],
   fibers: [
     // =========================================================================
@@ -634,7 +687,7 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
       connectorB: 'LC/APC',
       JacketColorHex: '#059669', // Vert : rocade côté salle client
       lengthMeters: 38.0,
-      pathwayIds: ['path-main-spine', 'path-cl-branch'],
+      pathwayIds: ['uf-spine', 'uf-cl-branch'], // passage sous le faux plancher
       attenuationDb: 0.39,
       spliceCount: 2,
       installedDate: '2025-11-18',
@@ -766,7 +819,7 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
       connectorB: 'LC/APC',
       JacketColorHex: '#059669', // Vert : rocade côté salle client
       lengthMeters: 38.0,
-      pathwayIds: ['path-main-spine', 'path-cl-branch'],
+      pathwayIds: ['uf-spine', 'uf-cl-branch'], // passage sous le faux plancher
       attenuationDb: 0.38,
       spliceCount: 2,
       installedDate: '2025-11-18',

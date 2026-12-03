@@ -11,6 +11,14 @@ import {
   FiberConnection,
 } from '../types/telecom';
 import { CROSS_CONNECT_HEX, fiberZoneHex } from '../utils/fiberColors';
+import {
+  findPathwayChain,
+  isUnderfloorPathway,
+  laneForIndex,
+  routeCable,
+  TrayLane,
+  Vec3,
+} from '../utils/cableRouting';
 
 export type CameraPreset =
   | 'site_overview'
@@ -42,6 +50,7 @@ interface ThreeSceneViewportProps {
   rackFocusRequest?: RackFocusRequest | null;
   showLegend: boolean;
   onSetShowLegend: (open: boolean) => void;
+  showUnderfloor: boolean;
   showNavPanel: boolean;
   onSetShowNavPanel: (open: boolean) => void;
 }
@@ -177,6 +186,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
   rackFocusRequest,
   showLegend,
   onSetShowLegend,
+  showUnderfloor,
   showNavPanel,
   onSetShowNavPanel,
 }) => {
@@ -199,6 +209,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     patchingDraftSource,
     onPortClickForPatching,
     isPatchingMode,
+    showUnderfloor,
   });
 
   useEffect(() => {
@@ -214,6 +225,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       patchingDraftSource,
       onPortClickForPatching,
       isPatchingMode,
+      showUnderfloor,
     };
   }, [
     site,
@@ -227,6 +239,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     patchingDraftSource,
     onPortClickForPatching,
     isPatchingMode,
+    showUnderfloor,
   ]);
 
   const cameraGoalRef = useRef<{
@@ -252,6 +265,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     explodables: ExplodablePart[];
     pathwayGroup: THREE.Group | null;
     labelsGroup: THREE.Group | null;
+    groundObjects: THREE.Object3D[];
     currentExploded: number;
   }>({
     scene: null,
@@ -266,6 +280,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     explodables: [],
     pathwayGroup: null,
     labelsGroup: null,
+    groundObjects: [],
     currentExploded: 0,
   });
 
@@ -491,6 +506,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     const gridHelper = new THREE.GridHelper(44, 44, 0x1e293b, 0x0f172a);
     gridHelper.position.y = -0.02;
     scene.add(gridHelper);
+    sceneObjectsRef.current.groundObjects = [baseFloor, gridHelper];
 
     const dynamicRoot = new THREE.Group();
     scene.add(dynamicRoot);
@@ -743,6 +759,9 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       if (sceneObjectsRef.current.pathwayGroup) {
         sceneObjectsRef.current.pathwayGroup.visible = stateRef.current.showPathways;
       }
+      // Vue sous le faux plancher : le sol général masquerait les chemins sous plancher
+      const groundVisible = !stateRef.current.showUnderfloor;
+      for (const obj of sceneObjectsRef.current.groundObjects) obj.visible = groundVisible;
       if (sceneObjectsRef.current.labelsGroup) {
         sceneObjectsRef.current.labelsGroup.visible = stateRef.current.showLabels3D;
       }
@@ -868,6 +887,10 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         color: isSelected ? 0x1e293b : 0x0f172a,
         roughness: 0.45,
         metalness: 0.3,
+        // Vue sous le faux plancher : dalles presque transparentes
+        transparent: showUnderfloor,
+        opacity: showUnderfloor ? 0.14 : 1,
+        depthWrite: !showUnderfloor,
       });
       const floorMesh = new THREE.Mesh(floorGeo, floorMat);
       floorMesh.position.y = -0.06;
@@ -885,7 +908,19 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         entityRef: { kind: 'room', id: room.id } as SelectedEntityRef,
       };
       roomGroup.add(floorMesh);
-      interactables.push(floorMesh);
+      // Dalles transparentes : elles ne doivent pas intercepter les clics sur les câbles dessous
+      if (!showUnderfloor) interactables.push(floorMesh);
+
+      if (showUnderfloor) {
+        // Dalle béton du plénum (faux plancher de floorElevationCm, 60 cm)
+        const slab = new THREE.Mesh(
+          new THREE.BoxGeometry(room.bounds.width, 0.04, room.bounds.depth),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.95 })
+        );
+        slab.position.y = -(room.floorElevationCm / 100) - 0.02;
+        slab.receiveShadow = true;
+        roomGroup.add(slab);
+      }
 
       const borderGeo = new THREE.EdgesGeometry(
         new THREE.BoxGeometry(room.bounds.width + 0.04, 0.14, room.bounds.depth + 0.04)
@@ -1505,7 +1540,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       explodables.push({
         object: pwSubGroup,
         baseY: 0,
-        explodeDeltaY: 0.65,
+        // Les chemins sous plancher restent sous les dalles en vue éclatée
+        explodeDeltaY: isUnderfloorPathway(pathway) ? 0 : 0.65,
       });
     });
 
@@ -1517,6 +1553,44 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
 
     const pathwayExplodeY = 0.65 * explodedFactor;
     const routeGlowMaterials: THREE.MeshBasicMaterial[] = [];
+
+    // Routage par les chemins de câbles : chemins (décalés en vue éclatée pour les aériens)
+    // et voie de chaque câble dans chaque chemin, pour les ranger côte à côte.
+    const routedPathways = new Map(
+      site.pathways.map((pw) => [
+        pw.id,
+        isUnderfloorPathway(pw) || pathwayExplodeY === 0
+          ? pw
+          : {
+              ...pw,
+              waypoints: pw.waypoints.map(
+                ([x, y, z]) => [x, y + pathwayExplodeY, z] as [number, number, number]
+              ),
+            },
+      ])
+    );
+    const rackOfEquipment = new Map(site.equipments.map((eq) => [eq.id, eq.rackId]));
+    const fibersByPathway = new Map<string, string[]>();
+    site.fibers.forEach((f) => {
+      // Une jarretière dans une même baie reste dans la goulotte de la baie
+      if (rackOfEquipment.get(f.sourceEquipmentId) === rackOfEquipment.get(f.targetEquipmentId)) return;
+      f.pathwayIds.forEach((pid) => fibersByPathway.set(pid, [...(fibersByPathway.get(pid) ?? []), f.id]));
+    });
+    const cableRadius = (f: FiberConnection) => (f.kind === 'trunk_cable' ? 0.045 : 0.03);
+    const lanesFor = (f: FiberConnection) => {
+      const lanes = new Map<string, TrayLane>();
+      f.pathwayIds.forEach((pid) => {
+        const users = fibersByPathway.get(pid) ?? [];
+        const pw = routedPathways.get(pid);
+        if (!pw) return;
+        lanes.set(pid, {
+          lateral: laneForIndex(users.indexOf(f.id), users.length, pw.widthCm / 100, cableRadius(f)),
+          lift: 0,
+        });
+      });
+      return lanes;
+    };
+    const toVec = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
     const routeBeacons: THREE.Object3D[] = [];
 
     site.fibers.forEach((fiber: FiberConnection, fibIdx: number) => {
@@ -1534,7 +1608,38 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
 
       const curvePoints: THREE.Vector3[] = [];
 
-      if (isTrunkCable) {
+      // Trajet par les chemins de câbles de la fibre (aériens ou sous faux plancher) :
+      // la rocade sort par l'arrière de la baie, la jarretière par l'avant.
+      const pathwayChain =
+        srcInfo.rackId !== dstInfo.rackId && fiber.pathwayIds.length > 0
+          ? (() => {
+              const exitOf = (info: typeof srcInfo, port: THREE.Vector3): Vec3 => {
+                const side = isTrunkCable ? -1 : 1;
+                return [port.x, 0, info.rackPos.z + side * info.frontDir * (info.rackDepth / 2 + 0.12)];
+              };
+              const portA = isTrunkCable ? srcInfo.posRear : srcInfo.posFront;
+              const portB = isTrunkCable ? dstInfo.posRear : dstInfo.posFront;
+              const candidates = fiber.pathwayIds
+                .map((pid) => routedPathways.get(pid))
+                .filter((pw): pw is NonNullable<typeof pw> => pw !== undefined);
+              const exitA = exitOf(srcInfo, portA);
+              const exitB = exitOf(dstInfo, portB);
+              const chain = findPathwayChain(candidates, exitA, exitB);
+              return chain
+                ? routeCable(
+                    { port: toVec(portA), exit: exitA },
+                    { port: toVec(portB), exit: exitB },
+                    chain,
+                    lanesFor(fiber),
+                    cableRadius(fiber)
+                  )
+                : null;
+            })()
+          : null;
+
+      if (pathwayChain) {
+        pathwayChain.points.forEach(([x, y, z]) => curvePoints.push(new THREE.Vector3(x, y, z)));
+      } else if (isTrunkCable) {
         // =====================================================================
         // CÂBLE FIBRE OPTIQUE ROCADE (6FO, 12FO, 24FO, 48FO) — INTER-SALLES
         // Part de l'ARRIÈRE du tiroir optique (Baie SFR ou Baie Client) et va
@@ -1607,6 +1712,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       }
 
       const curve = new THREE.CatmullRomCurve3(curvePoints, false, 'centripetal', 0.25);
+      const tubeSegments = Math.min(400, Math.max(72, curvePoints.length * 10));
       const baseColor = new THREE.Color(fiber.JacketColorHex);
 
       const userDataPayload = {
@@ -1628,7 +1734,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       if (isTrunkCable) {
         // Thick Armored Multi-Fiber Trunk Cable (6FO / 12FO / 24FO / 48FO)
         const trunkRadius = isHighlighted || isSelected ? 0.042 : 0.032;
-        const tubeGeo = new THREE.TubeGeometry(curve, 72, trunkRadius, 14, false);
+        const tubeGeo = new THREE.TubeGeometry(curve, tubeSegments, trunkRadius, 14, false);
         const tubeMat = new THREE.MeshStandardMaterial({
           color: baseColor,
           emissive: isHighlighted || isSelected ? baseColor : new THREE.Color(0x000000),
@@ -1689,14 +1795,18 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
             side: THREE.DoubleSide,
           });
           const signMesh = new THREE.Mesh(signGeo, signMat);
-          signMesh.position.set(midPt.x, midPt.y + 0.38, midPt.z);
+          // Câble sous le faux plancher : le panneau flotte au-dessus des dalles, à l'aplomb du
+          // câble (sinon il tombe à moitié dans le plancher) et ne monte pas en vue éclatée.
+          const underfloorSpan = midPt.y < 0;
+          const signY = underfloorSpan ? 0.5 : midPt.y + 0.38;
+          signMesh.position.set(midPt.x, signY, midPt.z);
           signMesh.userData = userDataPayload;
           labelsGroup.add(signMesh);
           interactables.push(signMesh);
           explodables.push({
             object: signMesh,
-            baseY: midPt.y + 0.38 - pathwayExplodeY, // midPt inclut déjà l'éclatement
-            explodeDeltaY: 0.65,
+            baseY: underfloorSpan ? signY : signY - pathwayExplodeY, // midPt inclut déjà l'éclatement
+            explodeDeltaY: underfloorSpan ? 0 : 0.65,
           });
         }
       } else {
@@ -1720,7 +1830,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
               (pt) => new THREE.Vector3(pt.x + offsetX, pt.y, pt.z)
             );
             const subCurve = new THREE.CatmullRomCurve3(offsetPts, false, 'centripetal', 0.25);
-            const subGeo = new THREE.TubeGeometry(subCurve, 56, jarRadius, 8, false);
+            const subGeo = new THREE.TubeGeometry(subCurve, tubeSegments, jarRadius, 8, false);
             const subMesh = new THREE.Mesh(subGeo, tubeMat);
             subMesh.castShadow = !dimmed;
             subMesh.userData = userDataPayload;
@@ -1729,7 +1839,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
           });
         } else {
           // Mono-Fibre (1FO Simplex BiDi) -> Single strand
-          const singleGeo = new THREE.TubeGeometry(curve, 56, jarRadius * 1.15, 8, false);
+          const singleGeo = new THREE.TubeGeometry(curve, tubeSegments, jarRadius * 1.15, 8, false);
           const singleMesh = new THREE.Mesh(singleGeo, tubeMat);
           singleMesh.castShadow = !dimmed;
           singleMesh.userData = userDataPayload;
@@ -1756,7 +1866,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         });
         glowMat.userData.baseOpacity = glowMat.opacity;
         const glowMesh = new THREE.Mesh(
-          new THREE.TubeGeometry(curve, 72, coreRadius * 2.4, 10, false),
+          new THREE.TubeGeometry(curve, tubeSegments, coreRadius * 2.4, 10, false),
           glowMat
         );
         glowMesh.renderOrder = 2;
@@ -1772,7 +1882,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
           depthWrite: false,
         });
         const xrayMesh = new THREE.Mesh(
-          new THREE.TubeGeometry(curve, 72, coreRadius * 0.6, 8, false),
+          new THREE.TubeGeometry(curve, tubeSegments, coreRadius * 0.6, 8, false),
           xrayMat
         );
         xrayMesh.renderOrder = 3;
@@ -1854,7 +1964,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     sceneObjectsRef.current.routeBeacons = routeBeacons;
 
     renderer.compile(scene, camera);
-  }, [site, highlightedFiberIds, selectedEntity, patchingDraftSource, isPatchingMode, explodedFactor]);
+  }, [site, highlightedFiberIds, selectedEntity, patchingDraftSource, isPatchingMode, explodedFactor, showUnderfloor]);
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-slate-950">

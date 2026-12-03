@@ -24,6 +24,7 @@ import {
 import { calculateSegmentLossDb } from '../utils/opticalCalculations';
 import { trunkJacketHex } from '../utils/fiberColors';
 import { fiberIdOnPortFace, isPortFaceFree } from '../utils/portFaces';
+import { CablePassage, suggestPathwayIds } from '../utils/cableRouting';
 
 interface PatchingSimulatorDrawerProps {
   site: TelecomSite;
@@ -74,7 +75,8 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
   const [connectorB, setConnectorB] = useState<ConnectorType>('LC/APC');
   const [lengthMeters, setLengthMeters] = useState<number>(5.0);
   const [spliceCount, setSpliceCount] = useState<number>(0);
-  const [selectedPathwayId, setSelectedPathwayId] = useState<string>('path-mmr-loop');
+  // Passage du câble : par les chemins aériens ou sous le faux plancher
+  const [passage, setPassage] = useState<CablePassage>('overhead');
   // Aucun rattachement par défaut : reprendre le circuit affiché ajoutait d'office
   // la nouvelle fibre à son parcours et faussait son bilan optique.
   const [attachToXcId, setAttachToXcId] = useState<string>('');
@@ -102,20 +104,17 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
       setTargetEqId('eq-mmr-tiroir-cli-12fo');
       setLengthMeters(5.0);
       setSpliceCount(0);
-      setSelectedPathwayId('path-mmr-loop');
     } else if (kind === 'patch_cord') {
       setSourceEqId('eq-sfr-swag');
       setTargetEqId('eq-sfr-tiroir-24fo');
       setLengthMeters(2.5);
       setSpliceCount(0);
-      setSelectedPathwayId('path-op-branch');
     } else {
       setSourceEqId('eq-sfr-tiroir-24fo');
       setTargetEqId('eq-mmr-tiroir-sfr-24fo');
       setTrunkCapacity('24FO');
       setLengthMeters(45.0);
       setSpliceCount(2);
-      setSelectedPathwayId('path-main-spine');
     }
   };
 
@@ -185,6 +184,21 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
     ruleValidationError =
       'Règle Télécom : Un câble rocade multi-fibres (6FO/12FO/24FO) sert à relier une salle (Salle Opérateur ou Salle Client) vers la Salle MMR. Dans une même salle, utilisez une Jarretière Optique.';
   }
+
+  // Chemins empruntés, calculés selon les deux baies et le passage choisi
+  const plannedPathwayIds =
+    sourceRack && targetRack
+      ? suggestPathwayIds(
+          site.pathways,
+          passage,
+          sourceRack,
+          targetRack,
+          cableKind === 'trunk_cable' ? 'rear' : 'front'
+        )
+      : [];
+  const plannedPathwayNames = plannedPathwayIds
+    .map((id) => site.pathways.find((pw) => pw.id === id)?.code ?? id)
+    .join(' → ');
 
   const simulatedLossDb = calculateSegmentLossDb(
     'OS2',
@@ -264,7 +278,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
       connectorB,
       JacketColorHex: jacketHex,
       lengthMeters,
-      pathwayIds: [selectedPathwayId],
+      pathwayIds: plannedPathwayIds,
       attenuationDb: simulatedLossDb,
       spliceCount,
       installedDate: new Date().toISOString().slice(0, 10),
@@ -514,6 +528,26 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                 </p>
               </button>
             </div>
+          </div>
+
+          {/* Passage : chemins aériens ou sous faux plancher */}
+          <div>
+            <label className="block text-xs text-slate-300 mb-1">Passage du câble</label>
+            <select
+              value={passage}
+              onChange={(e) => setPassage(e.target.value === 'underfloor' ? 'underfloor' : 'overhead')}
+              className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-700 rounded-lg text-slate-100"
+            >
+              <option value="overhead">Aérien — chemins de câbles au-dessus des baies</option>
+              <option value="underfloor">Sous faux plancher — sortie par le bas des baies</option>
+            </select>
+            <p className="text-[11px] text-slate-400 mt-1">
+              {sourceRack && targetRack && sourceRack.id === targetRack.id
+                ? 'Même baie : la jarretière reste dans la goulotte de la baie.'
+                : plannedPathwayNames
+                ? `Chemins empruntés : ${plannedPathwayNames}`
+                : 'Aucun chemin ne relie ces baies à ce niveau : tracé direct.'}
+            </p>
           </div>
 
           {/* Polarity & Trunk Capacity */}

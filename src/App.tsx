@@ -55,6 +55,7 @@ import { LibraryInventoryModal } from './components/LibraryInventoryModal';
 import { EntityEditorDrawer } from './components/EntityEditorDrawer';
 import { trunkJacketHex } from './utils/fiberColors';
 import { isPortFaceFree } from './utils/portFaces';
+import { suggestPathwayIds } from './utils/cableRouting';
 import {
   clearSavedSite,
   downloadSiteFile,
@@ -128,6 +129,7 @@ export default function App() {
   const [explodedFactor, setExplodedFactor] = useState<number>(0);
   const [pulseSpeed, setPulseSpeed] = useState<number>(1.2);
   const [showPathways, setShowPathways] = useState<boolean>(true);
+  const [showUnderfloor, setShowUnderfloor] = useState<boolean>(false);
   const [showLabels3D, setShowLabels3D] = useState<boolean>(true);
   const [panels, setPanels] = useState<PanelsVisibility>(loadPanelsVisibility);
   const setPanel = (key: PanelKey, open: boolean) =>
@@ -373,7 +375,16 @@ export default function App() {
           : '#facc15',
       lengthMeters:
         kind === 'trunk_cable' ? 42.0 : srcEq.rackId === dstEq.rackId ? 2.5 : 6.0,
-      pathwayIds: [kind === 'trunk_cable' ? 'path-main-spine' : 'path-mmr-loop'],
+      pathwayIds:
+        srcRack && dstRack
+          ? suggestPathwayIds(
+              site.pathways,
+              'overhead',
+              srcRack,
+              dstRack,
+              kind === 'trunk_cable' ? 'rear' : 'front'
+            )
+          : [],
       attenuationDb: kind === 'trunk_cable' ? 0.41 : 0.28,
       spliceCount: kind === 'trunk_cable' ? 2 : 0,
       installedDate: new Date().toISOString().slice(0, 10),
@@ -859,6 +870,7 @@ export default function App() {
           showLegend={panels.legend}
           onSetShowLegend={(open) => setPanel('legend', open)}
           showNavPanel={panels.nav}
+          showUnderfloor={showUnderfloor}
           onSetShowNavPanel={(open) => setPanel('nav', open)}
         />
 
@@ -1188,6 +1200,19 @@ export default function App() {
                       <EyeOff className="w-3.5 h-3.5" />
                     )}
                     Chemins de Câblage
+                  </button>
+
+                  <button
+                    onClick={() => setShowUnderfloor(!showUnderfloor)}
+                    title="Rendre les dalles transparentes pour voir les câbles sous le faux plancher"
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                      showUnderfloor
+                        ? 'bg-slate-800 text-emerald-300 border-emerald-500/50'
+                        : 'bg-slate-950 text-slate-400 border-slate-800'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    Sous faux plancher
                   </button>
 
                   <button
