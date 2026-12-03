@@ -25,6 +25,7 @@ import { calculateSegmentLossDb } from '../utils/opticalCalculations';
 import { trunkJacketHex } from '../utils/fiberColors';
 import { fiberIdOnPortFace, isPortFaceFree } from '../utils/portFaces';
 import { CablePassage, suggestPathwayIds } from '../utils/cableRouting';
+import { uniqueFiberCode } from '../utils/siteEditing';
 
 interface PatchingSimulatorDrawerProps {
   site: TelecomSite;
@@ -226,7 +227,6 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
       return;
     }
 
-    const codeNumber = String(site.fibers.length + 1).padStart(3, '0');
 
     let codePrefix = 'JAR-OS2';
     let jacketHex = '#facc15';
@@ -258,7 +258,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
           : cableKind === 'cross_connect_jumper'
           ? `Jarretière Cross-Connect MMR ${polarity} (${sourceEq.code} ${srcPort.label} ↔ ${targetEq.code} ${dstPort.label})`
           : `Jarretière Optique Intra-Salle ${polarity} (${sourceEq.code} ${srcPort.label} → ${targetEq.code} ${dstPort.label})`),
-      code: `${codePrefix}-${codeNumber}`,
+      code: uniqueFiberCode(site, codePrefix),
       kind: cableKind,
       sourceEquipmentId: sourceEq.id,
       sourcePortId,

@@ -10,6 +10,8 @@ import {
   Layers,
   FileDown,
   Save,
+  Undo2,
+  Redo2,
   FolderOpen,
   RotateCcw,
   RefreshCw,
@@ -64,6 +66,7 @@ import {
   saveSiteToBrowser,
 } from './utils/sitePersistence';
 import { useAppUpdate } from './hooks/useAppUpdate';
+import { createHistory, recordChange, redo, undo } from './utils/history';
 import { formatBuildDate } from './utils/appVersion';
 import {
   downloadPdfEngineeringReport,
@@ -105,6 +108,36 @@ export default function App() {
   useEffect(() => {
     saveSiteToBrowser(site);
   }, [site]);
+
+  // Annuler / Rétablir : chaque nouvel état du site garde le précédent dans l'historique,
+  // sauf quand il vient lui-même d'une annulation ou d'un rétablissement.
+  const historyRef = useRef(createHistory<TelecomSite>());
+  const previousSiteRef = useRef(site);
+  const restoringRef = useRef(false);
+  const [, setHistoryVersion] = useState(0);
+  useEffect(() => {
+    if (previousSiteRef.current === site) return;
+    if (restoringRef.current) restoringRef.current = false;
+    else historyRef.current = recordChange(historyRef.current, previousSiteRef.current);
+    previousSiteRef.current = site;
+    setHistoryVersion((v) => v + 1); // rafraîchit l'état des boutons
+  }, [site]);
+  const canUndo = historyRef.current.past.length > 0;
+  const canRedo = historyRef.current.future.length > 0;
+  const handleUndo = () => {
+    const step = undo(historyRef.current, site);
+    if (!step) return;
+    historyRef.current = step.history;
+    restoringRef.current = true;
+    setSite(step.value);
+  };
+  const handleRedo = () => {
+    const step = redo(historyRef.current, site);
+    if (!step) return;
+    historyRef.current = step.history;
+    restoringRef.current = true;
+    setSite(step.value);
+  };
 
   const [selectedEntity, setSelectedEntity] = useState<SelectedEntityRef | null>(
     null
@@ -177,14 +210,35 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Échap : ferme la fenêtre ouverte, sinon abandonne le brassage en cours, sinon la fiche du port
+      if (e.key === 'Escape') {
+        if (activeOverlay !== 'none') setActiveOverlay('none');
+        else if (isPatchingMode || patchingDraftSource) {
+          setIsPatchingMode(false);
+          setPatchingDraftSource(null);
+          setPatchingBannerMsg(null);
+        } else if (inspectedPort3D) setInspectedPort3D(null);
+        return;
+      }
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
         e.target instanceof HTMLSelectElement
       ) {
+        return; // dans un champ, Ctrl+Z reste l'annulation de la saisie
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+        } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+          e.preventDefault();
+          handleRedo();
+        }
         return;
       }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'h') {
         setDockCollapsed((prev) => !prev);
@@ -251,8 +305,11 @@ export default function App() {
     const clickedPort = clickedEq?.ports.find((p) => p.id === portId);
     if (!clickedEq || !clickedPort) return;
 
-    // 1. If the clicked port is ALREADY CONNECTED -> Never overwrite it! Open the 3D Clean Disconnect Card
-    if (clickedPort.status === 'connected') {
+    // 1. If the clicked port is ALREADY CONNECTED -> Never overwrite it! Open the 3D Clean Disconnect Card.
+    // Avec un départ déjà choisi, on laisse passer : la face réellement utilisée (rocade à l'arrière,
+    // jarretière devant) est contrôlée plus bas, une fois le type de fibre connu.
+    const finishingPatch = patchingDraftSource !== null && patchingDraftSource.portId !== portId;
+    if (clickedPort.status === 'connected' && !finishingPatch) {
       setInspectedPort3D({ equipmentId, portId });
       setSelectedEntity({ kind: 'port', id: portId, equipmentId });
       if (patchingDraftSource) {
@@ -709,7 +766,25 @@ export default function App() {
         </nav>
 
         {/* Zone 3: 1 primary action */}
-        <div className="relative flex items-center shrink-0">
+        <div className="relative flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={handleUndo}
+            disabled={!canUndo}
+            title="Annuler la dernière modification (Ctrl+Z)"
+            aria-label="Annuler"
+            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 disabled:text-slate-700 disabled:hover:bg-transparent"
+          >
+            <Undo2 className="w-4 h-4" />
+          </button>
+          <button
+            onClick={handleRedo}
+            disabled={!canRedo}
+            title="Rétablir (Ctrl+Y)"
+            aria-label="Rétablir"
+            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 disabled:text-slate-700 disabled:hover:bg-transparent"
+          >
+            <Redo2 className="w-4 h-4" />
+          </button>
           <button
             onClick={() =>
               setActiveOverlay(
@@ -986,6 +1061,22 @@ export default function App() {
                   >
                     Tracer la liaison
                   </button>
+                  {eq.category === 'patch_panel' && !port.rearConnectedFiberId && (
+                    <button
+                      onClick={() => {
+                        setInspectedPort3D(null);
+                        setIsPatchingMode(true);
+                        setPatchingDraftSource({ equipmentId: eq.id, portId: port.id });
+                        setPatchingBannerMsg({
+                          text: `Étape 1/2 : départ d'une rocade à l'arrière de ${eq.code} (${port.label}). Cliquez sur le port d'arrivée dans une autre salle.`,
+                          tone: 'success',
+                        });
+                      }}
+                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-medium rounded-lg border border-slate-700"
+                    >
+                      Poser une rocade à l&apos;arrière
+                    </button>
+                  )}
                   <button
                     onClick={() => setActiveOverlay('patching')}
                     className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700"

@@ -31,6 +31,7 @@ import {
   findTileOccupant,
 } from '../utils/calepinageUtils';
 import { describeRackSlotProblem, findRackSlotProblem } from '../utils/rackSlots';
+import { describeRemoval, removeEquipment, removeRack } from '../utils/siteEditing';
 
 interface EntityEditorDrawerProps {
   site: TelecomSite;
@@ -340,6 +341,26 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
     }
     setRackTileError(null);
     return true;
+  };
+
+  // Suppression d'une baie (avec ses équipements) ou d'un équipement, après confirmation.
+  // La sélection passe au parent (salle ou baie) ; Ctrl+Z annule.
+  const handleDelete = (target: { kind: 'rack' | 'equipment'; id: string; code: string }) => {
+    const { equipments, fibers } = describeRemoval(site, target);
+    const what =
+      target.kind === 'rack'
+        ? `la baie ${target.code}${equipments > 0 ? ` et ses ${equipments} équipement(s)` : ''}`
+        : `l'équipement ${target.code}`;
+    const message =
+      `Supprimer ${what} ?` +
+      (fibers > 0 ? ` ${fibers} fibre(s) branchée(s) seront retirées.` : '') +
+      ' Vous pourrez annuler avec Ctrl+Z.';
+    if (!window.confirm(message)) return;
+    if (target.kind === 'rack' && rackObj) onSelectEntity({ kind: 'room', id: rackObj.roomId });
+    if (target.kind === 'equipment' && eqObj) onSelectEntity({ kind: 'rack', id: eqObj.rackId });
+    onUpdateSite((prev) =>
+      target.kind === 'rack' ? removeRack(prev, target.id) : removeEquipment(prev, target.id)
+    );
   };
   const eqObj =
     currentRef.kind === 'equipment'
@@ -907,6 +928,13 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
                 (déduite de la dalle ; la face avant se tourne vers l&apos;allée selon la ligne).
               </p>
             </div>
+            <button
+              onClick={() => handleDelete({ kind: 'rack', id: rackObj.id, code: rackObj.code })}
+              className="w-full mt-2 py-2 px-3 text-xs font-semibold text-rose-300 bg-rose-950/40 hover:bg-rose-900/50 border border-rose-500/40 rounded-lg flex items-center justify-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Supprimer cette baie
+            </button>
           </div>
         )}
 
@@ -1023,6 +1051,13 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
                 ))}
               </div>
             </div>
+            <button
+              onClick={() => handleDelete({ kind: 'equipment', id: eqObj.id, code: eqObj.code })}
+              className="w-full mt-2 py-2 px-3 text-xs font-semibold text-rose-300 bg-rose-950/40 hover:bg-rose-900/50 border border-rose-500/40 rounded-lg flex items-center justify-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Supprimer cet équipement
+            </button>
           </div>
         )}
 

@@ -542,6 +542,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       ) {
         return;
       }
+      // Ctrl+Z / Ctrl+Y (annuler, rétablir) : pas un déplacement ZQSD
+      if (e.ctrlKey || e.metaKey) return;
       const k = e.key.toLowerCase();
       if (
         [
