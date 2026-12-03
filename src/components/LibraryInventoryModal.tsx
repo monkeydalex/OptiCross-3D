@@ -22,6 +22,8 @@ import {
   tileToWorldPosition,
   worldPositionToTile,
 } from '../utils/calepinageUtils';
+import { isPortInUse } from '../utils/portFaces';
+import { describeRackSlotProblem, findRackSlotProblem } from '../utils/rackSlots';
 
 interface LibraryInventoryModalProps {
   site: TelecomSite;
@@ -72,7 +74,7 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
 
   const totalPorts = site.equipments.reduce((acc, eq) => acc + eq.ports.length, 0);
   const connectedPorts = site.equipments.reduce(
-    (acc, eq) => acc + eq.ports.filter((p) => p.status === 'connected').length,
+    (acc, eq) => acc + eq.ports.filter((p) => isPortInUse(p)).length,
     0
   );
   const freePorts = totalPorts - connectedPorts;
@@ -359,9 +361,14 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                       </div>
                     </div>
 
+                    {(() => {
+                      const targetRack = site.racks.find((r) => r.id === selectedRackId);
+                      const slotProblem = findRackSlotProblem(site, selectedRackId, uPosition, tpl.uHeight);
+                      return (
+                    <>
                     <div className="mt-4 flex items-center gap-2">
                       <button
-                        disabled={tpl.stockAvailable <= 0}
+                        disabled={tpl.stockAvailable <= 0 || slotProblem !== null}
                         onClick={() => {
                           onDeployEquipmentFromLibrary(
                             tpl.id,
@@ -386,6 +393,14 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                         +5 Stock
                       </button>
                     </div>
+                    {slotProblem && targetRack && (
+                      <p className="mt-2 text-[11px] text-rose-300">
+                        {describeRackSlotProblem(slotProblem, targetRack.uTotal)}
+                      </p>
+                    )}
+                    </>
+                      );
+                    })()}
                   </div>
                 ))}
               </div>
@@ -414,7 +429,7 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                     {site.equipments.map((eq: Equipment) => {
                       const rk = site.racks.find((r) => r.id === eq.rackId);
                       const rm = site.rooms.find((r) => r.id === rk?.roomId);
-                      const used = eq.ports.filter((p: Port) => p.status === 'connected').length;
+                      const used = eq.ports.filter((p: Port) => isPortInUse(p)).length;
                       const total = eq.ports.length;
                       const pct = total > 0 ? Math.round((used / total) * 100) : 0;
                       return (

@@ -30,6 +30,7 @@ import {
   worldPositionToTile,
   flipRackFrontRearOrientation,
 } from '../utils/calepinageUtils';
+import { describeRackSlotProblem, findRackSlotProblem } from '../utils/rackSlots';
 
 interface EntityEditorDrawerProps {
   site: TelecomSite;
@@ -52,6 +53,8 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
 }) => {
   const [newAttrKey, setNewAttrKey] = useState('');
   const [newAttrVal, setNewAttrVal] = useState('');
+  // Refus de position U, rattaché à l'équipement concerné (pour ne pas l'afficher sur un autre)
+  const [uPositionError, setUPositionError] = useState<{ eqId: string; text: string } | null>(null);
 
   const currentRef: SelectedEntityRef = selectedEntity || {
     kind: 'site',
@@ -1021,20 +1024,42 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
                 <input
                   type="number"
                   min={1}
-                  max={41}
+                  max={
+                    (site.racks.find((r) => r.id === eqObj.rackId)?.uTotal ?? 42) -
+                    eqObj.uHeight +
+                    1
+                  }
                   value={eqObj.uPosition}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextU = Number(e.target.value);
+                    const problem = findRackSlotProblem(
+                      site,
+                      eqObj.rackId,
+                      nextU,
+                      eqObj.uHeight,
+                      eqObj.id
+                    );
+                    if (problem) {
+                      const uTotal = site.racks.find((r) => r.id === eqObj.rackId)?.uTotal ?? 42;
+                      setUPositionError({
+                        eqId: eqObj.id,
+                        text: `U${nextU} refusé : ${describeRackSlotProblem(problem, uTotal)}`,
+                      });
+                      return;
+                    }
+                    setUPositionError(null);
                     onUpdateSite((prev) => ({
                       ...prev,
                       equipments: prev.equipments.map((eq) =>
-                        eq.id === eqObj.id
-                          ? { ...eq, uPosition: Number(e.target.value) }
-                          : eq
+                        eq.id === eqObj.id ? { ...eq, uPosition: nextU } : eq
                       ),
-                    }))
-                  }
+                    }));
+                  }}
                   className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-700 rounded-lg text-slate-100"
                 />
+                {uPositionError?.eqId === eqObj.id && (
+                  <p className="mt-1 text-[11px] text-rose-300">{uPositionError.text}</p>
+                )}
               </div>
             </div>
 
