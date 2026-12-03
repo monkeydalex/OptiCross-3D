@@ -87,6 +87,29 @@ const _yAxis = new THREE.Vector3(0, 1, 0);
 
 const PULSES_PER_FIBER = 3;
 
+// Règle la police pour que le texte tienne dans maxWidth : la taille descend de maxSize à minSize,
+// puis, si c'est encore trop large, le texte est raccourci avec « … ». Renvoie le texte à écrire.
+// (Avant : taille fixe et coupe à 32 caractères, d'où des titres qui débordaient du panneau.)
+function fitTextToWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  weight: string,
+  family: string,
+  maxSize: number,
+  minSize: number
+): string {
+  for (let size = maxSize; size >= minSize; size--) {
+    ctx.font = `${weight} ${size}px ${family}`;
+    if (ctx.measureText(text).width <= maxWidth) return text;
+  }
+  let shortened = text;
+  while (shortened.length > 1 && ctx.measureText(`${shortened}…`).width > maxWidth) {
+    shortened = shortened.slice(0, -1);
+  }
+  return `${shortened.trimEnd()}…`;
+}
+
 function createLabelCanvasTexture(
   title: string,
   subtitle: string,
@@ -110,15 +133,23 @@ function createLabelCanvasTexture(
   ctx.fillStyle = accentHex;
   ctx.fillRect(0, 0, width, 14);
 
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 30px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title.slice(0, 32), width / 2, height * 0.44);
+  const maxTextWidth = width - 28; // marge intérieure, cadre compris
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText(
+    fitTextToWidth(ctx, title, maxTextWidth, 'bold', '"Plus Jakarta Sans", sans-serif', 30, 16),
+    width / 2,
+    height * 0.44
+  );
 
   ctx.fillStyle = '#cbd5e1';
-  ctx.font = '600 20px "IBM Plex Mono", monospace';
-  ctx.fillText(subtitle.slice(0, 44), width / 2, height * 0.78);
+  ctx.fillText(
+    fitTextToWidth(ctx, subtitle, maxTextWidth, '600', '"IBM Plex Mono", monospace', 20, 12),
+    width / 2,
+    height * 0.78
+  );
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
