@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -9,6 +9,9 @@ import {
   Sliders,
   Layers,
   FileDown,
+  Save,
+  FolderOpen,
+  RotateCcw,
   Grid3X3,
   Unplug,
   CheckCircle2,
@@ -52,6 +55,13 @@ import { EntityEditorDrawer } from './components/EntityEditorDrawer';
 import { trunkJacketHex } from './utils/fiberColors';
 import { isPortFaceFree } from './utils/portFaces';
 import {
+  clearSavedSite,
+  downloadSiteFile,
+  loadSavedSite,
+  parseSiteFile,
+  saveSiteToBrowser,
+} from './utils/sitePersistence';
+import {
   downloadPdfEngineeringReport,
   downloadSvgEngineeringDiagram,
 } from './utils/exportDocumentation';
@@ -82,16 +92,23 @@ function loadPanelsVisibility(): PanelsVisibility {
 }
 
 export default function App() {
+  // Au démarrage : le travail sauvegardé dans le navigateur, sinon le site d'exemple
   const [site, setSite] = useState<TelecomSite>(() =>
-    syncSitePortStatuses(INITIAL_TELECOM_SITE)
+    syncSitePortStatuses(loadSavedSite() ?? INITIAL_TELECOM_SITE)
   );
+
+  // Sauvegarde automatique à chaque modification du site
+  useEffect(() => {
+    saveSiteToBrowser(site);
+  }, [site]);
 
   const [selectedEntity, setSelectedEntity] = useState<SelectedEntityRef | null>(
     null
   );
 
-  const [selectedCrossConnectId, setSelectedCrossConnectId] =
-    useState<string>('xc-circuit-01');
+  const [selectedCrossConnectId, setSelectedCrossConnectId] = useState<string>(
+    () => site.crossConnects[0]?.id ?? ''
+  );
 
   const [customTracedFiberIds, setCustomTracedFiberIds] = useState<
     string[] | null
@@ -376,6 +393,39 @@ export default function App() {
     });
   };
 
+  const siteFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Remplace le site affiché (fichier ouvert ou site d'exemple) et repart d'une sélection neutre
+  const replaceSite = (next: TelecomSite) => {
+    setSite(syncSitePortStatuses(next));
+    setSelectedCrossConnectId(next.crossConnects[0]?.id ?? '');
+    setCustomTracedFiberIds(null);
+    setSelectedEntity(null);
+    setInspectedPort3D(null);
+    setPatchingDraftSource(null);
+  };
+
+  const handleOpenSiteFile = async (file: File) => {
+    const result = parseSiteFile(await file.text());
+    if (!result.ok) {
+      setPatchingBannerMsg({ text: `Ouverture impossible (${file.name}) : ${result.error}`, tone: 'warning' });
+      return;
+    }
+    replaceSite(result.site);
+    setPatchingBannerMsg({ text: `Site ouvert depuis ${file.name}.`, tone: 'success' });
+  };
+
+  const handleResetToExample = () => {
+    const confirmed = window.confirm(
+      "Revenir au site d'exemple ? Toutes vos modifications seront perdues. " +
+        'Pensez à les enregistrer en fichier (.json) avant si vous voulez les garder.'
+    );
+    if (!confirmed) return;
+    clearSavedSite();
+    replaceSite(INITIAL_TELECOM_SITE);
+    setPatchingBannerMsg({ text: "Site d'exemple rétabli.", tone: 'success' });
+  };
+
   const handleAddFiber = (
     newFiber: FiberConnection,
     attachToCrossConnectId?: string
@@ -640,7 +690,7 @@ export default function App() {
             }
             className="px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            Exporter PDF / SVG
+            Fichier &amp; Export
           </button>
 
           {activeOverlay === 'export_menu' && (
@@ -671,8 +721,55 @@ export default function App() {
               >
                 Prévisualiser le schéma 2D avant export →
               </button>
+
+              <div className="pt-1 mt-1 border-t border-slate-800">
+                <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Sauvegarde (automatique dans ce navigateur)
+                </div>
+                <button
+                  onClick={() => {
+                    downloadSiteFile(site);
+                    setActiveOverlay('none');
+                  }}
+                  className="w-full text-left px-3 py-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 rounded-lg flex items-center justify-between"
+                >
+                  <span>Enregistrer le site (.json)</span>
+                  <Save className="w-4 h-4 text-emerald-400" />
+                </button>
+                <button
+                  onClick={() => {
+                    siteFileInputRef.current?.click();
+                    setActiveOverlay('none');
+                  }}
+                  className="w-full text-left px-3 py-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 rounded-lg flex items-center justify-between"
+                >
+                  <span>Ouvrir un site (.json)…</span>
+                  <FolderOpen className="w-4 h-4 text-sky-400" />
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveOverlay('none');
+                    handleResetToExample();
+                  }}
+                  className="w-full text-left px-3 py-2.5 text-xs font-medium text-rose-300 hover:bg-slate-800 rounded-lg flex items-center justify-between"
+                >
+                  <span>Réinitialiser le site d&apos;exemple</span>
+                  <RotateCcw className="w-4 h-4 text-rose-400" />
+                </button>
+              </div>
             </div>
           )}
+          <input
+            ref={siteFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = ''; // pour pouvoir rouvrir le même fichier
+              if (file) void handleOpenSiteFile(file);
+            }}
+          />
         </div>
       </header>
 
