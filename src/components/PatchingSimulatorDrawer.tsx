@@ -24,7 +24,12 @@ import {
 import { calculateSegmentLossDb } from '../utils/opticalCalculations';
 import { trunkJacketHex } from '../utils/fiberColors';
 import { fiberIdOnPortFace, isPortFaceFree } from '../utils/portFaces';
-import { CablePassage, estimateCableLength, suggestPathwayIds } from '../utils/cableRouting';
+import {
+  CablePassage,
+  estimateCableLength,
+  pathwayDisplayName,
+  suggestPathwayIds,
+} from '../utils/cableRouting';
 import { uniqueFiberCode } from '../utils/siteEditing';
 
 interface PatchingSimulatorDrawerProps {
@@ -210,7 +215,10 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
       : 2.5;
   const lengthMeters = lengthOverride ?? estimatedLength;
   const plannedPathwayNames = plannedPathwayIds
-    .map((id) => site.pathways.find((pw) => pw.id === id)?.code ?? id)
+    .map((id) => {
+      const pw = site.pathways.find((p) => p.id === id);
+      return pw ? pathwayDisplayName(pw) : id;
+    })
     .join(' → ');
 
   const simulatedLossDb = calculateSegmentLossDb(

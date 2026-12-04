@@ -338,3 +338,8 @@ export function estimateCableLength(
   const reserve = kind === 'trunk_cable' ? 3 : 0.5;
   return Math.ceil((run * 1.05 + reserve) * 2) / 2;
 }
+
+// Nom lisible d'un chemin (sans la précision entre parenthèses), au lieu de son code interne
+export function pathwayDisplayName(pw: Pick<CablePathway, 'name'>): string {
+  return pw.name.split(' (')[0];
+}

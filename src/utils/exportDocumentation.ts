@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { TelecomSite } from '../types/telecom';
 import { OpticalBudgetReport } from './opticalCalculations';
+import { isUnderfloorPathway, pathwayDisplayName } from './cableRouting';
 
 function escapeXml(unsafe: string): string {
   return unsafe
@@ -612,6 +613,28 @@ export function buildPdfEngineeringReport(site: TelecomSite, budget: OpticalBudg
       { label: 'Ports', width: 20, align: 'right' },
     ],
     rows
+  );
+
+  // 05. Chemins de câbles : explique les codes utilisés dans le carnet de câblage
+  page.section('05. Chemins de câbles (codes du carnet de câblage)');
+  page.table(
+    [
+      { label: 'Code', width: 46 },
+      { label: 'Nom', width: 120 },
+      { label: 'Passage', width: 40 },
+      { label: 'Section (l × h)', width: 30, align: 'right' },
+      { label: 'Capacité', width: 37, align: 'right' },
+    ],
+    site.pathways.map((pw) => ({
+      cells: [
+        pw.code,
+        pathwayDisplayName(pw),
+        isUnderfloorPathway(pw) ? 'Sous faux plancher' : 'Aérien',
+        `${pw.widthCm} × ${pw.heightCm} cm`,
+        `${pw.capacityFibers} fibres`,
+      ],
+      colors: [C.amber, C.title, C.sky, C.text, C.text],
+    }))
   );
 
   // Pied de page : numérotation sur toutes les pages

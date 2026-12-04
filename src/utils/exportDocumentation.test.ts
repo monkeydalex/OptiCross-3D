@@ -42,6 +42,12 @@ describe('dossier technique PDF', () => {
     expect(content).toContain('Opérateur'); // é en un octet, pas retiré
   });
 
+  test('explique les codes des chemins de câbles par leur nom', () => {
+    expect(content).toContain('CDC-SOL-ROCADES');
+    expect(content).toContain('Chemin Sous Faux Plancher Inter-Salles');
+    expect(content).toContain('Sous faux plancher');
+  });
+
   test('un long parcours ajoute des pages au lieu de déborder', () => {
     const model = site.fibers[0];
     const extra: FiberConnection[] = Array.from({ length: 40 }, (_, i) => ({
