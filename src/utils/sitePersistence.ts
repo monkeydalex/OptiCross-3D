@@ -86,19 +86,30 @@ export function parseSiteFile(text: string): ParseSiteResult {
   try {
     data = JSON.parse(text);
   } catch {
-    return { ok: false, error: 'Le fichier n’est pas un JSON valide.' };
+    return {
+      ok: false,
+      error: 'Ce fichier est illisible : ce n’est pas une sauvegarde OptiCross, ou il est abîmé (format JSON invalide).',
+    };
   }
   if (!isObj(data) || data.format !== FORMAT) {
-    return { ok: false, error: 'Ce fichier n’est pas un site OptiCross 3D.' };
+    return {
+      ok: false,
+      error: 'Ce fichier n’est pas une sauvegarde OptiCross 3D. Choisissez un fichier créé par « Enregistrer le site (.json) ».',
+    };
   }
   if (!isNum(data.version) || data.version > VERSION) {
     return {
       ok: false,
-      error: `Fichier en version ${String(data.version)}, plus récente que l’application (version ${VERSION}).`,
+      error: `Ce fichier a été créé par une version plus récente de l’application : mettez-la à jour pour l’ouvrir (version du fichier ${String(data.version)}, de l’application ${VERSION}).`,
     };
   }
   const error = findSiteError(data.site);
-  if (error) return { ok: false, error: `Site invalide : ${error}.` };
+  if (error) {
+    return {
+      ok: false,
+      error: `Ce fichier est incomplet ou abîmé, il ne peut pas être ouvert (détail : ${error}).`,
+    };
+  }
   return { ok: true, site: data.site as TelecomSite };
 }
 
