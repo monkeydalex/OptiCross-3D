@@ -18,7 +18,17 @@
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   </head>
   <body class="bg-slate-950 text-slate-100 antialiased selection:bg-amber-500/30 selection:text-amber-200 overflow-hidden">
-    <div id="root"></div>
+    <div id="root">
+      <!-- Écran de chargement : remplacé par l'application dès son montage -->
+      <div style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(circle at 50% 40%,#0f172a,#020617 70%);font-family:'Plus Jakarta Sans',system-ui,sans-serif">
+        <style>@keyframes oc-load{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}</style>
+        <img src="/icon-192.png" alt="" width="72" height="72" style="border-radius:16px;box-shadow:0 0 40px rgba(245,158,11,.25)" />
+        <div style="font-size:18px;font-weight:600;letter-spacing:.02em;color:#e2e8f0">OptiCross 3D</div>
+        <div style="width:140px;height:3px;border-radius:3px;background:#1e293b;overflow:hidden">
+          <div style="width:40%;height:100%;background:#f59e0b;animation:oc-load 1.2s ease-in-out infinite"></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
