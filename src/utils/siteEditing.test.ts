@@ -41,8 +41,8 @@ describe('suppression d’une baie', () => {
 
   test('le message de confirmation annonce ce qui sera supprimé', () => {
     expect(describeRemoval(site, { kind: 'rack', id: 'rack-sfr-01' })).toEqual({
-      equipments: 2,
-      fibers: 5, // SWAG + tiroir 24FO : 2 jarretières, 2 rocades, 1 uplink
+      equipments: 3,
+      fibers: 5, // SWAG + tiroirs 24FO n°1 et n°2 : 2 jarretières, 2 rocades, 1 uplink
     });
     expect(describeRemoval(site, { kind: 'equipment', id: 'eq-sfr-swag' })).toEqual({
       equipments: 1,

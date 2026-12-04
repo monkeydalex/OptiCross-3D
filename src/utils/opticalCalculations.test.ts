@@ -79,7 +79,7 @@ describe('salles traversées par un parcours (bandeau du circuit)', () => {
     expect(roomsOf('xc-uplink-pe-swag')).toEqual(['room-operator']);
   });
 
-  test('le mono-fibre a son propre trajet côté client : rocade 12FO n°2 aérienne vers la Baie Client #02', () => {
+  test('le mono-fibre a son propre trajet : rocade 24FO n°2 sous plancher, rocade 12FO n°2 aérienne', () => {
     const fibersOf = (xcId: string) =>
       (site.crossConnects.find((c) => c.id === xcId)?.fiberIds ?? []).map((id) => site.fibers.find((f) => f.id === id));
     const mono = fibersOf('xc-circuit-02');
@@ -88,6 +88,12 @@ describe('salles traversées par un parcours (bandeau du circuit)', () => {
     const biTrunk = bi.find((f) => f?.kind === 'trunk_cable' && f.trunkCapacity === '12FO');
     expect(monoTrunk?.pathwayIds).toEqual(['path-main-spine', 'path-cl-branch']);
     expect(biTrunk?.pathwayIds).toEqual(['uf-spine', 'uf-cl-branch']);
+    // Côté opérateur, l'inverse : le mono-fibre passe sous le plancher, le bi-fibre en aérien
+    const opTrunk = (fibers: typeof mono) => fibers.find((f) => f?.kind === 'trunk_cable' && f.trunkCapacity === '24FO');
+    expect(opTrunk(mono)?.pathwayIds).toEqual(['uf-op-branch', 'uf-spine']);
+    expect(opTrunk(bi)?.pathwayIds).toEqual(['path-op-branch', 'path-main-spine']);
+    const shared = mono.filter((f) => f && bi.some((b) => b?.sourcePortId === f.sourcePortId || b?.targetPortId === f.targetPortId));
+    expect(shared).toEqual([]);
     const lastEq = site.equipments.find((e) => e.id === mono.at(-1)?.targetEquipmentId);
     expect(lastEq?.rackId).toBe('rack-client-02');
     expect(roomsOf('xc-circuit-02')).toEqual(['room-operator', 'room-mmr', 'room-client']);
