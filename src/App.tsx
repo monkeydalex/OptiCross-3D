@@ -788,7 +788,7 @@ export default function App() {
       {/* ===================================================================== */}
       {/* TOP BAR CONTRACT: Strictly 3 Zones separated by gap-8                 */}
       {/* ===================================================================== */}
-      <header className="h-14 flex items-center justify-between gap-8 px-6 bg-slate-950 border-b border-slate-800 z-30 shrink-0">
+      <header className="h-14 flex items-center justify-between gap-3 md:gap-8 px-3 md:px-6 bg-slate-950 border-b border-slate-800 z-30 shrink-0">
         {/* Zone 1: Single text element wordmark */}
         <a
           href="#top"
@@ -841,9 +841,11 @@ export default function App() {
                 activeOverlay === 'export_menu' ? 'none' : 'export_menu'
               )
             }
-            className="px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="px-3 md:px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            Fichier &amp; Export
+            {/* Sur téléphone, libellé court pour ne pas sortir de l'écran */}
+            <span className="md:hidden">Fichier</span>
+            <span className="hidden md:inline">Fichier &amp; Export</span>
           </button>
 
           {activeOverlay === 'export_menu' && (
@@ -1243,8 +1245,11 @@ export default function App() {
         {/* UNIFIED COLLAPSIBLE BOTTOM CONTROL DOCK                             */}
         {/* =================================================================== */}
         <div
-          className={`pointer-events-none absolute inset-x-0 bottom-5 z-20 flex justify-center px-6 transition-transform duration-200 ${
+          className={`pointer-events-none absolute inset-x-0 bottom-5 z-20 flex justify-center px-2 md:px-6 transition-[transform,padding] duration-200 ${
             dockCollapsed ? 'translate-y-[calc(100%-24px)]' : 'translate-y-0'
+          } ${
+            // Panneau latéral ouvert (atelier, éditeur) : le dock se décale pour rester entièrement visible
+            activeOverlay === 'patching' ? 'lg:pr-[530px]' : activeOverlay === 'editor' ? 'lg:pr-[480px]' : ''
           }`}
         >
           <div className="pointer-events-auto w-full max-w-5xl">
@@ -1256,18 +1261,25 @@ export default function App() {
                 {dockCollapsed ? (
                   <>
                     <ChevronUp className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Afficher le Dock de Contrôle 3D (H) · Tout réafficher (I)</span>
+                    <span>
+                      Afficher les contrôles
+                      <span className="hidden md:inline"> (H) · Tout réafficher (I)</span>
+                    </span>
                   </>
                 ) : (
                   <>
                     <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Masquer les contrôles (Touche H)</span>
+                    <span>
+                      Masquer les contrôles
+                      <span className="hidden md:inline"> (touche H)</span>
+                    </span>
                   </>
                 )}
               </button>
             </div>
 
-            <div className="bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-xl p-3.5 shadow-2xl space-y-3">
+            {/* Sur téléphone, le dock ne dépasse pas la moitié de l'écran et défile */}
+            <div className="bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-xl p-3.5 shadow-2xl space-y-3 max-h-[45vh] overflow-y-auto md:max-h-none md:overflow-visible">
               {/* Row 1: Camera View Presets & End-to-End Cross-Connect Selector */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 overflow-x-auto max-w-full">
@@ -1292,9 +1304,9 @@ export default function App() {
                   ))}
                 </div>
 
-                <div className="flex items-center gap-2 max-w-full">
+                <div className="flex items-center gap-2 w-full sm:w-auto max-w-full">
                   <label
-                    title="Choisissez le parcours (circuit) à mettre en évidence dans la scène et à analyser dans le bandeau" className="text-xs text-slate-400 whitespace-nowrap shrink-0">
+                    title="Choisissez le parcours (circuit) à mettre en évidence dans la scène et à analyser dans le bandeau" className="hidden sm:inline text-xs text-slate-400 whitespace-nowrap shrink-0">
                     Scénario Monomode OS2 :
                   </label>
                   <select
@@ -1303,7 +1315,8 @@ export default function App() {
                       setCustomTracedFiberIds(null);
                       setSelectedCrossConnectId(e.target.value);
                     }}
-                    className="px-3 py-1.5 text-xs font-mono bg-slate-950 border border-slate-700 rounded-lg text-amber-300 max-w-full truncate"
+                    aria-label="Scénario (circuit) à mettre en évidence"
+                    className="w-full sm:w-auto px-3 py-1.5 text-xs font-mono bg-slate-950 border border-slate-700 rounded-lg text-amber-300 max-w-full truncate"
                   >
                     {site.crossConnects.map((xc) => (
                       <option key={xc.id} value={xc.id}>

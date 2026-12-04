@@ -24,6 +24,7 @@ import {
   buildRoomCalepinageMatrix,
   isRackFlipped,
 } from '../utils/calepinageUtils';
+import { isUnderfloorPathway } from '../utils/cableRouting';
 import { EXPORT_UNAVAILABLE_MESSAGE, exportPdfReport, exportSvgDiagram } from '../utils/exportOnDemand';
 
 export type PlanModalTab = 'logical_physical' | 'calepinage_grid' | 'rack_elevation';
@@ -84,6 +85,25 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
   const mapX = (xM: number) => Math.round(560 + xM * 48);
   const mapZ = (zM: number) => Math.round(225 + zM * 34);
   const TRUNK_CTRL_Y = 30; // point de contrôle des rocades, au-dessus du haut des salles (y≈82)
+  const UNDERFLOOR_CTRL_Y = 412; // rocades sous faux plancher : courbe sous le bas des salles (y≈368)
+  const passesUnderfloor = (pathwayIds: string[]) =>
+    pathwayIds.some((pid) => {
+      const pw = site.pathways.find((p) => p.id === pid);
+      return pw !== undefined && isUnderfloorPathway(pw);
+    });
+  // Rocades qui relient les mêmes baies par le même passage : chacune sur sa propre courbe
+  const trunkLaneIndex = new Map<string, number>();
+  const trunkLaneCount = new Map<string, number>();
+  site.fibers
+    .filter((f) => f.kind === 'trunk_cable')
+    .forEach((f) => {
+      const rkA = site.equipments.find((e) => e.id === f.sourceEquipmentId)?.rackId;
+      const rkB = site.equipments.find((e) => e.id === f.targetEquipmentId)?.rackId;
+      const key = `${[rkA, rkB].sort().join('|')}|${passesUnderfloor(f.pathwayIds)}`;
+      const n = trunkLaneCount.get(key) ?? 0;
+      trunkLaneIndex.set(f.id, n);
+      trunkLaneCount.set(key, n + 1);
+    });
 
   // Compute SVG viewBox dynamically if user zooms on a single room in 2D
   const zoomedRoomObj = site.rooms.find((r) => r.id === zoomRoom2D);
@@ -99,7 +119,16 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/90 p-3 md:p-5">
       <div className="w-full max-w-[1440px] h-[92vh] bg-slate-900 border border-slate-800 rounded-xl shadow-2xl flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-3.5 bg-slate-950 border-b border-slate-800">
+        <div className="relative flex flex-wrap items-center justify-between gap-4 pl-6 pr-16 py-3.5 bg-slate-950 border-b border-slate-800">
+          {/* Croix toujours en haut à droite, même quand l'en-tête passe sur plusieurs lignes */}
+          <button
+            onClick={onClose}
+            className="absolute top-3 right-3 p-2 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors"
+            aria-label="Fermer"
+            title="Fermer (Échap)"
+          >
+            <X className="w-5 h-5" />
+          </button>
           <div>
             <h2 className="text-base md:text-lg font-bold text-slate-100">
               Plan Physique 2D Simplifié · Calepinage Dalles 60×60 cm (Sans Demi-Baie) · Baie Avant / Arrière
@@ -163,14 +192,6 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
             >
               <FileDown className="w-3.5 h-3.5" />
               PDF
-            </button>
-
-            <button
-              onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors"
-              aria-label="Fermer"
-            >
-              <X className="w-5 h-5" />
             </button>
           </div>
         </div>
@@ -309,6 +330,10 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
                       <span className="text-slate-400">→ Branchées en <strong className="text-slate-200">BAIE ARRIÈRE</strong></span>
                     </span>
                     <span className="flex items-center gap-2">
+                      <span className="w-6 inline-block border-t-2 border-dashed border-slate-300" />
+                      <span className="text-slate-300">Rocade en pointillés = passage <strong className="text-slate-100">sous faux plancher</strong> (courbe sous les salles)</span>
+                    </span>
+                    <span className="flex items-center gap-2">
                       <span className="w-6 h-1.5 rounded-full bg-amber-400 inline-block" />
                       <strong className="text-amber-300">Jarretière Optique (1FO / 2FO)</strong>
                       <span className="text-slate-400">→ Branchée en <strong className="text-amber-300">BAIE AVANT</strong></span>
@@ -440,11 +465,17 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
                       const x2 = mapX(rkB.position3D[0]);
                       const y2 = mapZ(rkB.position3D[2]);
                       const isTrunk = fib.kind === 'trunk_cable';
+                      // Rocade : arrive à l'arrière de chaque baie (au sud si la baie est retournée).
+                      // Passage aérien = courbe au-dessus des salles, sous faux plancher = en dessous, en pointillés.
+                      const underfloor = isTrunk && passesUnderfloor(fib.pathwayIds);
+                      const rearY1 = isRackFlipped(rkA) ? y1 + 30 : y1 - 30;
+                      const rearY2 = isRackFlipped(rkB) ? y2 + 30 : y2 - 30;
+                      const lane = trunkLaneIndex.get(fib.id) ?? 0;
+                      const trunkCtrlY = underfloor ? UNDERFLOOR_CTRL_Y + lane * 14 : TRUNK_CTRL_Y - lane * 14;
 
-                      // Trunk cables connect to the REAR (North side y - 30) of the racks!
-                      // Jarretières connect to the FRONT (South side y + 30) of the racks!
+                      // Jarretières : face avant des baies
                       const pathD = isTrunk
-                        ? `M ${x1} ${y1 - 30} C ${x1} ${TRUNK_CTRL_Y}, ${x2} ${TRUNK_CTRL_Y}, ${x2} ${y2 - 30}`
+                        ? `M ${x1} ${rearY1} C ${x1} ${trunkCtrlY}, ${x2} ${trunkCtrlY}, ${x2} ${rearY2}`
                         : rkA.id === rkB.id
                         ? `M ${x1 - 18} ${y1 + 30} C ${x1 - 45} ${y1 + 72}, ${x1 + 45} ${y1 + 72}, ${x1 + 18} ${y1 + 30}`
                         : `M ${x1} ${y1 + 30} C ${x1} ${y1 + 78}, ${x2} ${y2 + 78}, ${x2} ${y2 + 30}`;
@@ -453,7 +484,7 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
                       // Rocades : étiquette au sommet de la courbe, au-dessus des salles
                       // (avant, elle recouvrait le titre des salles).
                       const labelY = isTrunk
-                        ? Math.round((y1 - 30 + y2 - 30) / 8 + (TRUNK_CTRL_Y * 3) / 4)
+                        ? Math.round((rearY1 + rearY2) / 8 + (trunkCtrlY * 3) / 4)
                         : Math.max(y1, y2) + 64;
 
                       return (
@@ -476,7 +507,9 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
                             fill="none"
                             stroke={isActive ? fib.JacketColorHex : '#475569'}
                             strokeWidth={isTrunk ? (isActive ? 4.5 : 2) : isActive ? (fib.kind === 'cross_connect_jumper' ? 5 : 3.5) : 1.5}
-                            strokeDasharray={!isTrunk && fib.polarity.includes('Mono') ? '6,4' : undefined}
+                            strokeDasharray={
+                              underfloor ? '10,6' : !isTrunk && fib.polarity.includes('Mono') ? '6,4' : undefined
+                            }
                             strokeOpacity={isActive ? 1 : 0.4}
                           />
 
@@ -503,7 +536,7 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
                                 fontFamily="IBM Plex Mono, monospace"
                               >
                                 {isTrunk
-                                  ? `ROCADE ${fib.trunkCapacity || '24FO'} (BAIE ARRIÈRE)`
+                                  ? `ROCADE ${fib.trunkCapacity || '24FO'} · ${underfloor ? 'SOUS PLANCHER' : 'AÉRIEN'}`
                                   : rkA.id === rkB.id
                                   ? `JARRETIÈRE ${fib.code} (AVANT)`
                                   : `CROSS-CONNECT MMR (AVANT)`}

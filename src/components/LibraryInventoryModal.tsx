@@ -172,7 +172,16 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/90 p-4 md:p-6">
       <div className="w-full max-w-[1240px] h-[88vh] bg-slate-900 border border-slate-800 rounded-xl shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 bg-slate-950 border-b border-slate-800">
+        <div className="relative flex flex-wrap items-center justify-between gap-4 pl-6 pr-16 py-4 bg-slate-950 border-b border-slate-800">
+          {/* Croix toujours en haut à droite, même quand l'en-tête passe sur plusieurs lignes */}
+          <button
+            onClick={onClose}
+            className="absolute top-3 right-3 p-2 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors"
+            aria-label="Fermer"
+            title="Fermer (Échap)"
+          >
+            <X className="w-5 h-5" />
+          </button>
           <div className="flex items-center gap-3">
             <Package className="w-5 h-5 text-amber-400" />
             <div>
@@ -218,13 +227,6 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                 + Nouveau Modèle / Baie
               </button>
             </div>
-
-            <button
-              onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-100 rounded-lg hover:bg-slate-800 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
           </div>
         </div>
 

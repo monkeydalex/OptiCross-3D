@@ -406,7 +406,7 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
 
       {/* Quick Hierarchy Selector Bar */}
       <div className="px-5 py-3 bg-slate-950/60 border-b border-slate-800 space-y-2">
-        <div className="flex items-center gap-1 overflow-x-auto pb-1">
+        <div className="flex flex-wrap items-center gap-1 pb-1">
           {[
             { kind: 'site', label: 'Site', icon: Building2, defaultId: site.id },
             { kind: 'room', label: 'Salles', icon: Building2, defaultId: site.rooms[0]?.id },
@@ -1440,32 +1440,37 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
             {activeAttributes.map((attr) => (
               <div
                 key={attr.id}
-                className="flex items-center gap-2 bg-slate-950 p-2 rounded-lg border border-slate-800"
+                className="bg-slate-950 p-2 rounded-lg border border-slate-800 space-y-1.5"
               >
-                <input
-                  type="text"
-                  value={attr.key}
-                  onChange={(e) =>
-                    handleUpdateCustomAttribute(attr.id, e.target.value, attr.value)
-                  }
-                  className="w-2/5 px-2 py-1 text-xs font-medium bg-slate-900 border border-slate-800 rounded text-slate-300"
-                />
-                <input
-                  type="text"
+                {/* Nom au-dessus, valeur en pleine largeur dessous : les longues valeurs restent lisibles */}
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={attr.key}
+                    aria-label="Nom de l'attribut"
+                    onChange={(e) =>
+                      handleUpdateCustomAttribute(attr.id, e.target.value, attr.value)
+                    }
+                    className="flex-1 px-2 py-1 text-xs font-medium bg-slate-900 border border-slate-800 rounded text-slate-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCustomAttribute(attr.id)}
+                    className="p-1 text-slate-500 hover:text-rose-400"
+                    title="Supprimer cet attribut"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <textarea
                   value={attr.value}
+                  aria-label={`Valeur de ${attr.key}`}
+                  rows={Math.max(1, Math.ceil(attr.value.length / 50))}
                   onChange={(e) =>
                     handleUpdateCustomAttribute(attr.id, attr.key, e.target.value)
                   }
-                  className="flex-1 px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-amber-300"
+                  className="w-full px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-amber-300 resize-none"
                 />
-                <button
-                  type="button"
-                  onClick={() => handleDeleteCustomAttribute(attr.id)}
-                  className="p-1 text-slate-500 hover:text-rose-400"
-                  title="Supprimer cet attribut"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
               </div>
             ))}
           </div>
