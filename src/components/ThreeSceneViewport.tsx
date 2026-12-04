@@ -53,6 +53,7 @@ interface ThreeSceneViewportProps {
   showUnderfloor: boolean;
   showNavPanel: boolean;
   onSetShowNavPanel: (open: boolean) => void;
+  highlightTrunks: boolean;
 }
 
 interface HoverTooltip {
@@ -257,6 +258,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
   showUnderfloor,
   showNavPanel,
   onSetShowNavPanel,
+  highlightTrunks,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [hoverTooltip, setHoverTooltip] = useState<HoverTooltip | null>(null);
@@ -915,7 +917,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
     const tileTexture = createDatacenterTileTexture(maxAnisotropy);
 
-    const highlightedSet = new Set(highlightedFiberIds);
+    const highlightedSet = new Set(highlightTrunks ? [] : highlightedFiberIds);
     const hasActiveHighlight = highlightedSet.size > 0;
 
     const labelsGroup = new THREE.Group();
@@ -1670,12 +1672,17 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       const dstInfo = portWorldPositions.get(`${fiber.targetEquipmentId}/${fiber.targetPortId}`);
       if (!srcInfo || !dstInfo) return;
 
-      const isHighlighted = highlightedSet.has(fiber.id);
+      const isTrunkCable = fiber.kind === 'trunk_cable';
+      // Mode « Rocades en surbrillance » : il remplace la mise en évidence du circuit.
+      // Toutes les rocades ressortent, les jarretières s'estompent.
+      const trunkFocus = highlightTrunks && isTrunkCable;
+      const isHighlighted = !highlightTrunks && highlightedSet.has(fiber.id);
       const isSelected =
         selectedEntity?.kind === 'fiber' && selectedEntity.id === fiber.id;
-      const dimmed = hasActiveHighlight && !isHighlighted && !isSelected;
-
-      const isTrunkCable = fiber.kind === 'trunk_cable';
+      const dimmed = highlightTrunks
+        ? !isTrunkCable && !isSelected
+        : hasActiveHighlight && !isHighlighted && !isSelected;
+      const emphasized = isHighlighted || isSelected || trunkFocus;
       const isBiFibre = fiber.polarity === 'Bi-Fibre (2FO Duplex)';
 
       const curvePoints: THREE.Vector3[] = [];
@@ -1805,12 +1812,12 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
 
       if (isTrunkCable) {
         // Thick Armored Multi-Fiber Trunk Cable (6FO / 12FO / 24FO / 48FO)
-        const trunkRadius = isHighlighted || isSelected ? 0.042 : 0.032;
+        const trunkRadius = emphasized ? 0.042 : 0.032;
         const tubeGeo = new THREE.TubeGeometry(curve, tubeSegments, trunkRadius, 14, false);
         const tubeMat = new THREE.MeshStandardMaterial({
           color: baseColor,
-          emissive: isHighlighted || isSelected ? baseColor : new THREE.Color(0x000000),
-          emissiveIntensity: isHighlighted || isSelected ? 0.45 : 0,
+          emissive: emphasized ? baseColor : new THREE.Color(0x000000),
+          emissiveIntensity: trunkFocus ? 0.7 : emphasized ? 0.45 : 0,
           roughness: 0.35,
           metalness: 0.4,
           transparent: dimmed,
@@ -1849,13 +1856,17 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         });
 
         // Add a 3D floating callout label above each unique inter-room trunk span (Baie SFR 24FO & Baie Client 12FO)
-        const spanKey = `${srcInfo.roomId}-${dstInfo.roomId}-${fiber.trunkCapacity}`;
+        const spanKey = fiber.code;
         if (!renderedTrunkBadges.has(spanKey)) {
           renderedTrunkBadges.add(spanKey);
           const midPt = curve.getPointAt(0.5);
+          const passesUnderfloor = fiber.pathwayIds.some((pid) => {
+            const pw = site.pathways.find((p) => p.id === pid);
+            return pw !== undefined && isUnderfloorPathway(pw);
+          });
           const labelTex = createLabelCanvasTexture(
             `CÂBLE ROCADE ${fiber.trunkCapacity || '24FO'} OS2`,
-            `Déployé par l'Hébergeur Tiers (Accès MMR)`,
+            `${passesUnderfloor ? 'Sous faux plancher' : 'Aérien'} · ${fiber.lengthMeters} m · ${fiber.code}`,
             fiber.JacketColorHex,
             maxAnisotropy,
             520,
@@ -1925,12 +1936,12 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       // (bleu opérateur → ambre cross-connect MMR → vert client) pour lire le parcours.
       const zoneColor = new THREE.Color(fiberZoneHex(site, fiber));
       const isCrossConnect = fiber.kind === 'cross_connect_jumper';
-      if (isHighlighted || isSelected) {
+      if (emphasized) {
         const coreRadius = isTrunkCable ? 0.042 : isCrossConnect ? 0.04 : 0.03;
         const glowMat = new THREE.MeshBasicMaterial({
           color: zoneColor,
           transparent: true,
-          opacity: isSelected || isCrossConnect ? 0.5 : 0.32,
+          opacity: isSelected || isCrossConnect || trunkFocus ? 0.5 : 0.32,
           // Mélange normal et sans tone mapping : la teinte de la zone reste franche
           // (le mélange additif la blanchissait, le vert virait au cyan).
           toneMapped: false,
@@ -1948,7 +1959,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         const xrayMat = new THREE.MeshBasicMaterial({
           color: zoneColor,
           transparent: true,
-          opacity: isCrossConnect ? 0.5 : 0.3,
+          opacity: isCrossConnect || trunkFocus ? 0.5 : 0.3,
           toneMapped: false,
           depthTest: false,
           depthWrite: false,
@@ -1998,7 +2009,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         interactables.push(xcSign);
       }
 
-      if (isHighlighted) {
+      if (isHighlighted || trunkFocus) {
         const hopIndex = Math.max(0, highlightedFiberIds.indexOf(fiber.id));
         for (let k = 0; k < PULSES_PER_FIBER; k++) {
           const pulseMesh = new THREE.Mesh(
@@ -2036,7 +2047,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     sceneObjectsRef.current.routeBeacons = routeBeacons;
 
     renderer.compile(scene, camera);
-  }, [site, highlightedFiberIds, selectedEntity, patchingDraftSource, isPatchingMode, explodedFactor, showUnderfloor]);
+  }, [site, highlightedFiberIds, selectedEntity, patchingDraftSource, isPatchingMode, explodedFactor, showUnderfloor, highlightTrunks]);
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-slate-950">

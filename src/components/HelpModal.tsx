@@ -32,6 +32,7 @@ const SHORTCUTS: [string, string][] = [
   ['H', 'Masquer ou afficher le dock de contrôle (en bas)'],
   ['I', 'Mode immersif : masquer ou réafficher tous les panneaux'],
   ['L', 'Masquer ou afficher la légende'],
+  ['R', 'Mettre en surbrillance les rocades (câbles entre les salles)'],
   ['?', 'Ouvrir cette aide'],
   ['Échap', 'Fermer la fenêtre ouverte, ou abandonner le brassage en cours'],
   ['Ctrl+Z / Ctrl+Y', 'Annuler / rétablir la dernière modification'],

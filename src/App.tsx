@@ -16,6 +16,7 @@ import {
   RotateCcw,
   RefreshCw,
   CircleHelp,
+  Sparkles,
   Grid3X3,
   Unplug,
   CheckCircle2,
@@ -174,6 +175,8 @@ export default function App() {
   const [pulseSpeed, setPulseSpeed] = useState<number>(1.2);
   const [showPathways, setShowPathways] = useState<boolean>(true);
   const [showUnderfloor, setShowUnderfloor] = useState<boolean>(false);
+  // Rocades en surbrillance : toutes les rocades inter-salles ressortent, le reste s'estompe
+  const [highlightTrunks, setHighlightTrunks] = useState<boolean>(false);
   const [showLabels3D, setShowLabels3D] = useState<boolean>(true);
   const [panels, setPanels] = useState<PanelsVisibility>(loadPanelsVisibility);
   const setPanel = (key: PanelKey, open: boolean) =>
@@ -267,6 +270,8 @@ export default function App() {
         toggleImmersive();
       } else if (e.key === '?') {
         setActiveOverlay('help');
+      } else if (key === 'r') {
+        setHighlightTrunks((prev) => !prev);
       } else if (key === 'l') {
         setPanels((prev) => ({ ...prev, legend: !prev.legend }));
       }
@@ -995,6 +1000,7 @@ export default function App() {
           onSetShowLegend={(open) => setPanel('legend', open)}
           showNavPanel={panels.nav}
           showUnderfloor={showUnderfloor}
+          highlightTrunks={highlightTrunks}
           onSetShowNavPanel={(open) => setPanel('nav', open)}
         />
 
@@ -1379,6 +1385,20 @@ export default function App() {
                   >
                     <Layers className="w-3.5 h-3.5" />
                     Sous faux plancher
+                  </button>
+
+                  <button
+                    onClick={() => setHighlightTrunks(!highlightTrunks)}
+                    aria-pressed={highlightTrunks}
+                    title="Mettre en surbrillance toutes les rocades (gros câbles entre les salles), visibles même à travers le sol et les baies (touche R)"
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                      highlightTrunks
+                        ? 'bg-slate-800 text-sky-300 border-sky-500/50'
+                        : 'bg-slate-950 text-slate-400 border-slate-800'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Rocades en surbrillance
                   </button>
 
                   <button
