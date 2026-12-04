@@ -70,7 +70,7 @@ import { HelpModal } from './components/HelpModal';
 import { SiteDashboardModal } from './components/SiteDashboardModal';
 import { GlobalSearch } from './components/GlobalSearch';
 import { trunkJacketHex } from './utils/fiberColors';
-import { isPortFaceFree } from './utils/portFaces';
+import { checkPatch, checkPatchSource, PATCH_KIND_LABELS, portStatusBlockReason } from './utils/patchRules';
 import { estimateCableLength, suggestPathwayIds } from './utils/cableRouting';
 import {
   clearSavedSite,
@@ -392,47 +392,72 @@ export default function App() {
     }
   };
 
-  // Direct 3D port click handler: protects occupied ports & allows 1-click clean disconnect or 2-step patching
+  // Clic sur un port en 3D. Hors brassage : ouvre la fiche du port (rien ne se branche
+  // par surprise). En brassage : 1er clic = départ, 2e clic = arrivée ; toute erreur est
+  // refusée avec sa raison et le départ reste choisi pour réessayer.
+  const portDisplayName = (ref: { equipmentId: string; portId: string }) => {
+    const eq = site.equipments.find((e) => e.id === ref.equipmentId);
+    const port = eq?.ports.find((p) => p.id === ref.portId);
+    return eq && port ? `${eq.code} ${port.label}` : ref.portId;
+  };
+
+  const startPatchFrom = (ref: { equipmentId: string; portId: string }, rear = false) => {
+    const check = checkPatchSource(site, ref);
+    if (!check.ok) {
+      setPatchingBannerMsg({ text: check.reason, tone: 'warning' });
+      return;
+    }
+    setInspectedPort3D(null);
+    setIsPatchingMode(true);
+    setPatchingDraftSource(ref);
+    setPatchingBannerMsg({
+      text:
+        rear || check.kind === 'trunk_cable'
+          ? `Départ d'une rocade à l'arrière de ${portDisplayName(ref)}. Cliquez sur un port vert dans une autre salle.`
+          : `Départ : ${portDisplayName(ref)}. Cliquez sur un port vert pour le relier.`,
+      tone: 'success',
+    });
+  };
+
   const handlePortClickForPatching = (equipmentId: string, portId: string) => {
     const clickedEq = site.equipments.find((e) => e.id === equipmentId);
     const clickedPort = clickedEq?.ports.find((p) => p.id === portId);
     if (!clickedEq || !clickedPort) return;
 
-    // 1. If the clicked port is ALREADY CONNECTED -> Never overwrite it! Open the 3D Clean Disconnect Card.
-    // Avec un départ déjà choisi, on laisse passer : la face réellement utilisée (rocade à l'arrière,
-    // jarretière devant) est contrôlée plus bas, une fois le type de fibre connu.
-    const finishingPatch = patchingDraftSource !== null && patchingDraftSource.portId !== portId;
-    if (clickedPort.status === 'connected' && !finishingPatch) {
+    if (!isPatchingMode && !patchingDraftSource) {
       setInspectedPort3D({ equipmentId, portId });
       setSelectedEntity({ kind: 'port', id: portId, equipmentId });
-      if (patchingDraftSource) {
-        setPatchingBannerMsg({
-          text: `Action bloquée : ${clickedEq.code} (${clickedPort.label}) est déjà occupé. Débranchez-le d'abord ou cliquez sur un port LIBRE (vert).`,
-          tone: 'warning',
-        });
-      }
       return;
     }
 
-    // 2. The clicked port is FREE -> Proceed with 2-Step 3D Patching
-    setInspectedPort3D(null);
-    setIsPatchingMode(true);
+    // Port refusé mais déjà utilisé : sa fiche s'ouvre pour pouvoir le débrancher
+    const showCardIfInUse = () => {
+      if (clickedPort.connectedFiberId || clickedPort.rearConnectedFiberId) {
+        setInspectedPort3D({ equipmentId, portId });
+        setSelectedEntity({ kind: 'port', id: portId, equipmentId });
+      }
+    };
 
     if (!patchingDraftSource) {
-      setPatchingDraftSource({ equipmentId, portId });
-      setPatchingBannerMsg({
-        text: `Étape 1/2 : Départ sélectionné sur ${clickedEq.code} (${clickedPort.label}). Cliquez maintenant sur un second port LIBRE en 3D pour raccorder.`,
-        tone: 'success',
-      });
+      if (!checkPatchSource(site, { equipmentId, portId }).ok) showCardIfInUse();
+      startPatchFrom({ equipmentId, portId });
       return;
     }
 
-    // Clicking the same source port again cancels the selection
-    if (patchingDraftSource.portId === portId) {
+    // Nouveau clic sur le départ : on l'abandonne
+    if (patchingDraftSource.equipmentId === equipmentId && patchingDraftSource.portId === portId) {
       setPatchingDraftSource(null);
-      setPatchingBannerMsg(null);
+      setPatchingBannerMsg({ text: 'Départ annulé. Cliquez sur un port bleu pour en choisir un autre.', tone: 'success' });
       return;
     }
+
+    const check = checkPatch(site, patchingDraftSource, { equipmentId, portId });
+    if (!check.ok) {
+      setPatchingBannerMsg({ text: `Branchement refusé : ${check.reason}`, tone: 'warning' });
+      showCardIfInUse();
+      return;
+    }
+    const kind = check.kind;
 
     const srcEq = site.equipments.find(
       (e) => e.id === patchingDraftSource.equipmentId
@@ -449,8 +474,9 @@ export default function App() {
     const dstPort = clickedPort;
     if (!srcPort || !dstPort) return;
 
-    const isSameRoom = srcRoom?.id === dstRoom?.id;
     const isMmr = srcRoom?.type === 'mmr' && dstRoom?.type === 'mmr';
+    // Capacité de la rocade : celle du tiroir d'extrémité (12FO côté client, 24FO côté opérateur)
+    const trunkCapacity = srcEq.trunkCapacity || dstEq.trunkCapacity || '24FO';
     // Numéro libre : fibers.length + 1 redonnait un code déjà pris après un débranchement
     let codeSeq = site.fibers.length + 1;
     const usedCodes = new Set(site.fibers.map((f) => f.code));
@@ -460,34 +486,6 @@ export default function App() {
         : kind === 'cross_connect_jumper'
         ? `JAR-XC-${String(n).padStart(3, '0')}`
         : `JAR-OS2-${String(n).padStart(3, '0')}`;
-
-    // Enforce Telecom Rule: If different rooms, it must involve MMR as a Câble Rocade; if same room, Jarretière
-    if (!isSameRoom && srcRoom?.type !== 'mmr' && dstRoom?.type !== 'mmr') {
-      setPatchingBannerMsg({
-        text: `Règle Télécom : Impossible de relier directement ${srcRoom?.code} à ${dstRoom?.code} sans passer par la Salle MMR (Hébergeur Tiers).`,
-        tone: 'warning',
-      });
-      return;
-    }
-
-    const kind: FiberConnection['kind'] = !isSameRoom
-      ? 'trunk_cable'
-      : isMmr && srcRack?.id !== dstRack?.id
-      ? 'cross_connect_jumper'
-      : 'patch_cord';
-
-    // Double-check neither port is occupied, on the face this fiber uses
-    // (a tiroir takes its rocade at the rear and its jarretière at the front)
-    if (!isPortFaceFree(srcEq, srcPort, kind) || !isPortFaceFree(dstEq, dstPort, kind)) {
-      setPatchingBannerMsg({
-        text: 'Impossible de brasser sur un port déjà occupé. Débranchez-le proprement avant.',
-        tone: 'warning',
-      });
-      return;
-    }
-
-    // Capacité de la rocade : celle du tiroir d'extrémité (12FO côté client, 24FO côté opérateur)
-    const trunkCapacity = srcEq.trunkCapacity || dstEq.trunkCapacity || '24FO';
     while (usedCodes.has(codeFor(codeSeq))) codeSeq++;
 
     // Chemins, longueur et perte calculés d'après le trajet réel (au lieu de valeurs fixes)
@@ -566,7 +564,7 @@ export default function App() {
     handleAddFiber(newFiber);
     setPatchingDraftSource(null);
     setPatchingBannerMsg({
-      text: `Brassage 3D créé avec succès : ${newFiber.code} (${srcEq.code} ${srcPort.label} → ${dstEq.code} ${dstPort.label})`,
+      text: `${PATCH_KIND_LABELS[kind][0].toUpperCase()}${PATCH_KIND_LABELS[kind].slice(1)} ${newFiber.code} posée : ${srcEq.code} ${srcPort.label} → ${dstEq.code} ${dstPort.label}. Ctrl+Z pour annuler. Cliquez sur un port bleu pour un autre branchement.`,
       tone: 'success',
     });
   };
@@ -669,9 +667,14 @@ export default function App() {
     });
     setInspectedPort3D(null);
     if (removedFib) {
+      const circuits = site.crossConnects
+        .filter((xc) => xc.fiberIds.includes(fiberId))
+        .map((xc) => xc.reference);
       setPatchingBannerMsg({
-        text: `Liaison ${removedFib.code} débranchée proprement — Les 2 ports optiques sont désormais LIBRES.`,
-        tone: 'success',
+        text: `${removedFib.code} débranché : ses deux extrémités sont libres.${
+          circuits.length ? ` Le circuit ${circuits.join(', ')} est interrompu.` : ''
+        } Ctrl+Z pour annuler.`,
+        tone: circuits.length ? 'warning' : 'success',
       });
     }
   };
@@ -1253,62 +1256,85 @@ export default function App() {
           </>
           )}
 
-          {/* 3D Connected Port Quick-Disconnect Card (When user clicks an occupied port in 3D) */}
+          {/* Fiche du port cliqué en 3D : ce qui est branché sur chaque face, débrancher, brancher */}
           {inspectedPort3D && (() => {
             const eq = site.equipments.find((e) => e.id === inspectedPort3D.equipmentId);
             const port = eq?.ports.find((p) => p.id === inspectedPort3D.portId);
-            const fib = port?.connectedFiberId
-              ? site.fibers.find((f) => f.id === port.connectedFiberId)
-              : undefined;
-            if (!eq || !port || !fib) return null;
+            if (!eq || !port) return null;
+            const isPanel = eq.category === 'patch_panel';
+            const fiberById = (id?: string) => (id ? site.fibers.find((f) => f.id === id) : undefined);
+            const faces = [
+              { label: isPanel ? 'Devant' : 'Branchement', fib: fiberById(port.connectedFiberId) },
+              ...(isPanel ? [{ label: 'Derrière', fib: fiberById(port.rearConnectedFiberId) }] : []),
+            ];
+            const statusNote = portStatusBlockReason(eq, port);
+            const canStart = checkPatchSource(site, inspectedPort3D).ok;
 
             return (
-              <div className="pt-2 border-t border-slate-800 bg-amber-950/30 -mx-2 px-3 py-2.5 rounded-lg border border-amber-500/40 space-y-2">
+              <div className="pt-2 border-t border-slate-800 bg-slate-950/60 -mx-2 px-3 py-2.5 rounded-lg border border-slate-700 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-xs font-bold text-amber-300">
-                    Port Occupé sélectionné : {eq.code} · {port.label}
+                  <div className="text-xs font-bold text-slate-100">
+                    Port {eq.code} · {port.label}
                   </div>
                   <button
                     onClick={() => setInspectedPort3D(null)}
+                    aria-label="Fermer la fiche du port"
                     className="text-slate-400 hover:text-white"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div className="text-[11px] text-slate-300">
-                  Relié par <strong className="text-white font-mono">{fib.code}</strong> ({fib.name})
-                </div>
+                {statusNote && <div className="text-[11px] text-rose-300">{statusNote}</div>}
+                {faces.map((face) => {
+                  const circuits = face.fib
+                    ? site.crossConnects.filter((xc) => face.fib && xc.fiberIds.includes(face.fib.id))
+                    : [];
+                  return (
+                    <div key={face.label} className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+                      <span className="w-20 shrink-0 text-slate-400">{face.label} :</span>
+                      {face.fib ? (
+                        <>
+                          <strong className="text-white font-mono">{face.fib.code}</strong>
+                          <span className="text-slate-400">({PATCH_KIND_LABELS[face.fib.kind]})</span>
+                          {circuits.length > 0 && (
+                            <span className="text-amber-300">
+                              circuit {circuits.map((xc) => xc.reference).join(', ')}
+                            </span>
+                          )}
+                          <button
+                            onClick={() => {
+                              if (face.fib) handleRemoveFiber(face.fib.id);
+                            }}
+                            className="ml-auto px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded flex items-center gap-1"
+                          >
+                            <Unplug className="w-3 h-3" />
+                            Débrancher
+                          </button>
+                          <button
+                            onClick={() => {
+                              if (!face.fib) return;
+                              const chain = traceEndToEndChainFromPortOrFiber(site, face.fib.id, port.id);
+                              if (chain.length > 0) setCustomTracedFiberIds(chain);
+                            }}
+                            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 rounded border border-slate-700"
+                          >
+                            Tracer
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-emerald-300">libre</span>
+                      )}
+                    </div>
+                  );
+                })}
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => handleRemoveFiber(fib.id)}
-                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
-                  >
-                    <Unplug className="w-3.5 h-3.5" />
-                    Débrancher proprement ce port
-                  </button>
-                  <button
-                    onClick={() => {
-                      const chain = traceEndToEndChainFromPortOrFiber(site, fib.id, port.id);
-                      if (chain.length > 0) setCustomTracedFiberIds(chain);
-                    }}
-                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-medium rounded-lg border border-slate-700"
-                  >
-                    Tracer la liaison
-                  </button>
-                  {eq.category === 'patch_panel' && !port.rearConnectedFiberId && (
+                  {canStart && (
                     <button
-                      onClick={() => {
-                        setInspectedPort3D(null);
-                        setIsPatchingMode(true);
-                        setPatchingDraftSource({ equipmentId: eq.id, portId: port.id });
-                        setPatchingBannerMsg({
-                          text: `Étape 1/2 : départ d'une rocade à l'arrière de ${eq.code} (${port.label}). Cliquez sur le port d'arrivée dans une autre salle.`,
-                          tone: 'success',
-                        });
-                      }}
-                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-medium rounded-lg border border-slate-700"
+                      onClick={() => startPatchFrom(inspectedPort3D, Boolean(port.connectedFiberId))}
+                      className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5"
                     >
-                      Poser une rocade à l&apos;arrière
+                      <Cable className="w-3.5 h-3.5" />
+                      Brancher depuis ce port
                     </button>
                   )}
                   <button
@@ -1328,8 +1354,8 @@ export default function App() {
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-amber-400">
                   {patchingDraftSource
-                    ? `Assistant Brassage 3D (Étape 2/2) — Port Départ : ${patchingDraftSource.portId}`
-                    : 'Assistant Brassage 3D (Étape 1/2) — Cliquez sur un port LIBRE (Cyan) en 3D'}
+                    ? `Brassage 3D · étape 2/2 — départ : ${portDisplayName(patchingDraftSource)}`
+                    : 'Brassage 3D · étape 1/2 — choisissez le port de départ'}
                 </span>
                 <div className="flex items-center gap-2">
                   {patchingDraftSource && (
@@ -1353,16 +1379,31 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="text-[11px] text-slate-300">
+              <div className="text-[11px] text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
                 {patchingDraftSource ? (
-                  <span>
-                    Cliquez sur un second port <strong className="text-emerald-400">LIBRE (Vert = Même salle · Cyan = MMR)</strong> en 3D pour tirer la fibre, ou cliquez sur un port <strong className="text-amber-400">Occupé</strong> pour le débrancher.
-                  </span>
+                  <>
+                    <span>
+                      <span className="inline-block w-2 h-2 rounded-sm bg-rose-500 mr-1" />départ
+                    </span>
+                    <span>
+                      <span className="inline-block w-2 h-2 rounded-sm bg-green-500 mr-1" />arrivée possible
+                    </span>
+                    <span>
+                      <span className="inline-block w-2 h-2 rounded-sm bg-slate-700 mr-1" />impossible (survolez pour savoir
+                      pourquoi)
+                    </span>
+                  </>
                 ) : (
-                  <span>
-                    Les ports <strong className="text-sky-400">LIBRES brillent en Cyan</strong> sur les façades des baies 3D. Cliquez sur un port occupé (Vert/Ambre) si vous souhaitez le <strong>débrancher proprement</strong>.
-                  </span>
+                  <>
+                    <span>
+                      <span className="inline-block w-2 h-2 rounded-sm bg-sky-400 mr-1" />départ possible
+                    </span>
+                    <span>
+                      <span className="inline-block w-2 h-2 rounded-sm bg-slate-700 mr-1" />occupé, en défaut ou réservé
+                    </span>
+                  </>
                 )}
+                <span className="text-slate-500">Le type de câble se déduit des deux ports. Échap pour quitter.</span>
               </div>
             </div>
           )}

@@ -15,6 +15,7 @@ import {
   FiberConnection,
 } from '../types/telecom';
 import { CROSS_CONNECT_HEX, fiberZoneHex } from '../utils/fiberColors';
+import { checkPatch, checkPatchSource, PATCH_KIND_LABELS, type PatchCheck } from '../utils/patchRules';
 import {
   findPathwayChain,
   isUnderfloorPathway,
@@ -982,6 +983,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       renderer.domElement.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 450, easing: 'ease-out' });
     }
     lastHighlightKeyRef.current = highlightKey;
+    // L'infobulle décrit l'ancienne scène (port libre devenu occupé…) : elle revient au prochain survol
+    setHoverTooltip(null);
 
     while (dynamicRoot.children.length > 0) {
       const child = dynamicRoot.children[0];
@@ -1538,13 +1541,6 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
           isPatchingMode ? 0.062 : 0.048
         );
 
-        const draftSrcEq = patchingDraftSource
-          ? site.equipments.find((e) => e.id === patchingDraftSource.equipmentId)
-          : null;
-        const draftSrcRack = draftSrcEq
-          ? site.racks.find((r) => r.id === draftSrcEq.rackId)
-          : null;
-
         eq.ports.forEach((port: Port, pIdx: number) => {
           const px =
             portCount > 1
@@ -1567,11 +1563,29 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
             ? site.fibers.find((f) => f.id === port.connectedFiberId)
             : undefined;
 
+          // En brassage, chaque port dit s'il peut être cliqué maintenant (départ, puis arrivée)
+          // et sinon pourquoi : vert = possible, gris = refusé, avec la raison dans l'infobulle.
+          const portRef = { equipmentId: eq.id, portId: port.id };
+          const patchCheck: PatchCheck | null =
+            !isPatchingMode || isPatchDraftSource
+              ? null
+              : patchingDraftSource
+              ? checkPatch(site, patchingDraftSource, portRef)
+              : checkPatchSource(site, portRef);
+
           let portHex = 0x64748b;
           let emissiveHex = 0x000000;
           let emissiveInt = 0;
 
-          if (isPatchDraftSource || isPortSelected) {
+          if (patchCheck) {
+            if (patchCheck.ok) {
+              portHex = patchingDraftSource ? 0x22c55e : 0x38bdf8;
+              emissiveHex = portHex;
+              emissiveInt = 0.55;
+            } else {
+              portHex = port.status === 'fault' ? 0x7f1d1d : 0x1e293b;
+            }
+          } else if (isPatchDraftSource || isPortSelected) {
             portHex = 0xf43f5e; // Rose/Magenta: Selected Source Port
             emissiveHex = 0xf43f5e;
             emissiveInt = 0.85;
@@ -1583,17 +1597,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
               : 0x3b82f6;
             emissiveHex = isPartOfHighlightedChain ? 0xf59e0b : 0x000000;
             emissiveInt = isPartOfHighlightedChain ? 0.65 : 0;
-          } else if (isPatchingMode && port.status === 'free') {
-            // Highlight FREE ports brightly in Patching Mode so user knows where to click!
-            if (draftSrcRack && draftSrcRack.roomId === rack.roomId) {
-              portHex = 0x22c55e; // Bright green: same-room free port for Jarretière
-              emissiveHex = 0x22c55e;
-              emissiveInt = 0.55;
-            } else {
-              portHex = 0x38bdf8; // Bright sky-cyan: free port available
-              emissiveHex = 0x38bdf8;
-              emissiveInt = 0.45;
-            }
+          } else if (port.status === 'fault') {
+            portHex = 0xb91c1c;
           }
 
           const portMat = new THREE.MeshStandardMaterial({
@@ -1606,35 +1611,41 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
 
           const portMesh = new THREE.Mesh(portGeo, portMat);
           portMesh.position.set(px, py, pzFront);
+          const rearFib = port.rearConnectedFiberId
+            ? site.fibers.find((f) => f.id === port.rearConnectedFiberId)
+            : undefined;
+          const usage = [
+            connectedFib ? `devant : ${connectedFib.code}` : null,
+            rearFib ? `derrière : ${rearFib.code}` : null,
+          ].filter(Boolean);
+          const tip = isPatchDraftSource
+            ? {
+                badge: 'PORT DE DÉPART',
+                color: '#f43f5e',
+                meta: 'Cliquez sur un port vert pour le relier, ou de nouveau ici pour annuler le départ.',
+              }
+            : patchCheck && !patchCheck.ok
+            ? { badge: 'BRANCHEMENT IMPOSSIBLE', color: '#f43f5e', meta: patchCheck.reason }
+            : patchCheck && patchingDraftSource
+            ? {
+                badge: `ARRIVÉE POSSIBLE · ${PATCH_KIND_LABELS[patchCheck.kind].toUpperCase()}`,
+                color: '#22c55e',
+                meta: `Cliquez pour poser une ${PATCH_KIND_LABELS[patchCheck.kind]} depuis le port de départ.`,
+              }
+            : patchCheck
+            ? { badge: 'DÉPART POSSIBLE', color: '#38bdf8', meta: 'Cliquez pour choisir ce port comme départ.' }
+            : {
+                badge: port.status === 'fault' ? 'PORT EN DÉFAUT' : usage.length ? 'PORT OCCUPÉ' : 'PORT LIBRE',
+                color: port.status === 'fault' ? '#f43f5e' : usage.length ? '#f59e0b' : '#94a3b8',
+                meta: 'Cliquez pour ouvrir la fiche du port : brancher, débrancher, tracer la liaison.',
+              };
           portMesh.userData = {
-            badgeText:
-              port.status === 'connected'
-                ? `PORT OCCUPÉ · ${port.connector} (CLIQUER POUR GÉRER / DÉBRANCHER)`
-                : isPatchDraftSource
-                ? `PORT DÉPART SÉLECTIONNÉ (EXTRÉMITÉ A)`
-                : `PORT LIBRE DISPONIBLE · ${port.connector}`,
-            badgeColor:
-              port.status === 'connected'
-                ? '#f59e0b'
-                : isPatchDraftSource
-                ? '#f43f5e'
-                : '#10b981',
+            badgeText: `${tip.badge} · ${port.connector}`,
+            badgeColor: tip.color,
             title: `${rack.code} · ${eq.code} · ${port.label}`,
-            subtitle:
-              port.status === 'connected' && connectedFib
-                ? `Relié à : ${connectedFib.code} (${
-                    connectedFib.kind === 'trunk_cable'
-                      ? `Câble Rocade ${connectedFib.trunkCapacity || '24FO'}`
-                      : `Jarretière ${connectedFib.polarity.split(' ')[0]}`
-                  })`
-                : `État : LIBRE (Prêt à être brassé en Monomode OS2)`,
-            meta:
-              port.status === 'connected'
-                ? 'Cliquez sur ce port pour ouvrir sa fiche rapide et DÉBRANCHER proprement le câble ou la jarretière.'
-                : patchingDraftSource
-                ? `Cliquez ici pour RACCORDER depuis ${patchingDraftSource.portId} vers ce port libre.`
-                : 'Cliquez sur ce port libre pour le choisir comme PORT DE DÉPART (Extrémité A).',
-            accentColor: port.status === 'connected' ? '#f59e0b' : '#10b981',
+            subtitle: usage.length ? `Relié ${usage.join(' · ')}` : 'Aucun câble branché',
+            meta: tip.meta,
+            accentColor: tip.color,
             entityRef: {
               kind: 'port',
               id: port.id,

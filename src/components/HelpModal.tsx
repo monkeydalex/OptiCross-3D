@@ -141,6 +141,12 @@ export const HelpModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
           <li>Survolez un élément pour lire sa fiche ; cliquez dessus pour la modifier dans l&apos;éditeur.</li>
           <li>Pour poser ou retirer un câble, ouvrez « Brassage » dans le menu du haut : un mode d&apos;emploi y est intégré.</li>
           <li>
+            Directement en 3D : cliquez sur un port pour ouvrir sa fiche (ce qui est branché devant et derrière,
+            « Débrancher », « Brancher depuis ce port »). Une fois le départ choisi, les ports où l&apos;on peut
+            arriver s&apos;allument en vert ; les autres restent gris et leur infobulle dit pourquoi. Le type de câble
+            (jarretière, cross-connect ou rocade) se déduit des deux ports. Ctrl+Z annule.
+          </li>
+          <li>
             Votre travail est enregistré automatiquement dans ce navigateur. « Fichier &amp; Export » permet de
             l&apos;enregistrer dans un fichier, de rouvrir un fichier, d&apos;exporter un dossier PDF, d&apos;imprimer
             des étiquettes ou une fiche de brassage, ou de revenir à l&apos;exemple de départ.

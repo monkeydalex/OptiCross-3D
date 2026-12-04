@@ -24,6 +24,7 @@ import {
 import { calculateSegmentLossDb } from '../utils/opticalCalculations';
 import { trunkJacketHex } from '../utils/fiberColors';
 import { fiberIdOnPortFace, isPortFaceFree } from '../utils/portFaces';
+import { checkPatchEnds } from '../utils/patchRules';
 import {
   CablePassage,
   estimateCableLength,
@@ -190,6 +191,19 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
   } else if (cableKind === 'trunk_cable' && isSameRoom) {
     ruleValidationError =
       'Règle Télécom : Un câble rocade multi-fibres (6FO/12FO/24FO) sert à relier une salle (Salle Opérateur ou Salle Client) vers la Salle MMR. Dans une même salle, utilisez une Jarretière Optique.';
+  } else if (cableKind === 'trunk_cable' && sourceRoom?.type !== 'mmr' && targetRoom?.type !== 'mmr') {
+    ruleValidationError =
+      "Règle Télécom : chaque rocade va d'une salle vers la Salle MMR. Deux autres salles ne se relient pas directement.";
+  } else if (selectedSourcePort && selectedTargetPort) {
+    // Mêmes contrôles que le brassage en 3D : port en défaut ou réservé, boucle sur un
+    // même équipement, rocade sur un équipement actif ou de capacité différente
+    const ends = checkPatchEnds(
+      site,
+      { equipmentId: sourceEq.id, portId: selectedSourcePort.id },
+      { equipmentId: targetEq.id, portId: selectedTargetPort.id },
+      cableKind
+    );
+    if (!ends.ok) ruleValidationError = ends.reason;
   }
 
   // Chemins empruntés, calculés selon les deux baies et le passage choisi
