@@ -192,6 +192,57 @@ function drawLabelCanvasTexture(
   return texture;
 }
 
+// Fond de scène : dégradé vertical bleu nuit (plus doux qu'un aplat noir)
+function createSkyTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 4;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, '#0c1a3a');
+  g.addColorStop(0.55, '#06102a');
+  g.addColorStop(1, '#020617');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 4, 512);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+// Sol autour des salles : quadrillage d'un mètre qui s'efface vers l'horizon
+function createGroundGridTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 2048;
+  const meters = 60;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#040a18';
+  ctx.fillRect(0, 0, size, size);
+  const step = size / meters;
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= meters; i++) {
+    const major = i % 5 === 0;
+    ctx.strokeStyle = major ? 'rgba(56, 189, 248, 0.22)' : 'rgba(148, 163, 184, 0.09)';
+    ctx.beginPath();
+    ctx.moveTo(i * step, 0);
+    ctx.lineTo(i * step, size);
+    ctx.moveTo(0, i * step);
+    ctx.lineTo(size, i * step);
+    ctx.stroke();
+  }
+  // Fondu radial vers la couleur du fond
+  const fade = ctx.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size / 2);
+  fade.addColorStop(0, 'rgba(4, 10, 24, 0)');
+  fade.addColorStop(1, 'rgba(2, 6, 23, 1)');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, size, size);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = maxAnisotropy;
+  return texture;
+}
+
 function createDatacenterTileTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return cachedTexture(`tile-${maxAnisotropy}`, () => drawDatacenterTileTexture(maxAnisotropy));
 }
@@ -332,6 +383,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     pulseRunners: PulseRunner[];
     routeGlowMaterials: THREE.MeshBasicMaterial[];
     routeBeacons: THREE.Object3D[];
+    statusLeds: { material: THREE.MeshBasicMaterial; phase: number; speed: number }[];
     explodables: ExplodablePart[];
     pathwayGroup: THREE.Group | null;
     labelsGroup: THREE.Group | null;
@@ -347,6 +399,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     pulseRunners: [],
     routeGlowMaterials: [],
     routeBeacons: [],
+    statusLeds: [],
     explodables: [],
     pathwayGroup: null,
     labelsGroup: null,
@@ -497,8 +550,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       navigator.webdriver || /HeadlessChrome/i.test(navigator.userAgent);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x020617);
-    scene.fog = new THREE.FogExp2(0x020617, 0.022);
+    scene.background = createSkyTexture();
+    scene.fog = new THREE.FogExp2(0x040b1c, 0.02);
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 150);
     camera.position.set(0, 7.8, 13.5);
@@ -561,11 +614,11 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     rimLight.position.set(0, 12, -16);
     scene.add(rimLight);
 
-    const baseFloorGeo = new THREE.PlaneGeometry(60, 40);
+    const baseFloorGeo = new THREE.PlaneGeometry(60, 60);
     const baseFloorMat = new THREE.MeshStandardMaterial({
-      color: 0x050914,
-      roughness: 0.9,
-      metalness: 0.1,
+      map: createGroundGridTexture(renderer.capabilities.getMaxAnisotropy()),
+      roughness: 0.85,
+      metalness: 0.15,
     });
     const baseFloor = new THREE.Mesh(baseFloorGeo, baseFloorMat);
     baseFloor.rotation.x = -Math.PI / 2;
@@ -573,10 +626,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     baseFloor.receiveShadow = true;
     scene.add(baseFloor);
 
-    const gridHelper = new THREE.GridHelper(44, 44, 0x1e293b, 0x0f172a);
-    gridHelper.position.y = -0.02;
-    scene.add(gridHelper);
-    sceneObjectsRef.current.groundObjects = [baseFloor, gridHelper];
+    sceneObjectsRef.current.groundObjects = [baseFloor];
 
     const dynamicRoot = new THREE.Group();
     scene.add(dynamicRoot);
@@ -860,6 +910,13 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       for (let i = 0; i < glowMats.length; i++) {
         glowMats[i].opacity = glowMats[i].userData.baseOpacity * glowFactor;
       }
+      // Voyants d'activité des équipements : clignotement irrégulier, comme sur une vraie baie
+      const leds = sceneObjectsRef.current.statusLeds;
+      for (let i = 0; i < leds.length; i++) {
+        const led = leds[i];
+        const wave = Math.sin(elapsed * led.speed + led.phase) + Math.sin(elapsed * led.speed * 2.3 + led.phase);
+        led.material.opacity = wave > 0.4 ? 1 : 0.25;
+      }
       const beacons = sceneObjectsRef.current.routeBeacons;
       const beaconScale = 1 + 0.35 * Math.sin(elapsed * 4);
       for (let i = 0; i < beacons.length; i++) {
@@ -918,6 +975,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     const tileTexture = createDatacenterTileTexture(maxAnisotropy);
 
     const highlightedSet = new Set(highlightTrunks ? [] : highlightedFiberIds);
+    const statusLeds: { material: THREE.MeshBasicMaterial; phase: number; speed: number }[] = [];
+    const ledGeo = new THREE.BoxGeometry(0.014, 0.014, 0.006);
     const hasActiveHighlight = highlightedSet.size > 0;
 
     const labelsGroup = new THREE.Group();
@@ -1026,6 +1085,22 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         pillar.position.set(px, 1.35, pz);
         pillar.castShadow = true;
         roomGroup.add(pillar);
+      });
+
+      // Plafonniers LED (luminaires courts), légèrement teintés de la couleur de la salle
+      const lampMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xe2e8f0).lerp(roomColor, 0.3),
+        transparent: true,
+        opacity: 0.55,
+        toneMapped: false,
+      });
+      const lampGeo = new THREE.BoxGeometry(0.9, 0.02, 0.16);
+      [-room.bounds.width / 3, 0, room.bounds.width / 3].forEach((lx) => {
+        [-room.bounds.depth / 4, room.bounds.depth / 4].forEach((lz) => {
+          const lamp = new THREE.Mesh(lampGeo, lampMat);
+          lamp.position.set(lx, 2.95, lz);
+          roomGroup.add(lamp);
+        });
       });
 
       // Calepinage 6x6 Floor Axis Strip (Colonnes A..F — 1 Dalle 60x60cm = 1 Baie)
@@ -1259,6 +1334,33 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       rackGroup.add(roofMesh);
       interactables.push(roofMesh);
 
+      // Panneaux latéraux en verre fumé : la baie se lit comme une armoire, sans masquer les ports
+      const sidePanelMat = new THREE.MeshStandardMaterial({
+        color: 0x0b1220,
+        roughness: 0.15,
+        metalness: 0.6,
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const sidePanelGeo = new THREE.PlaneGeometry(rd - 0.08, rh - 0.2);
+      [-rw / 2 + 0.005, rw / 2 - 0.005].forEach((sx) => {
+        const panel = new THREE.Mesh(sidePanelGeo, sidePanelMat);
+        panel.rotation.y = Math.PI / 2;
+        panel.position.set(sx, rh / 2, 0);
+        panel.renderOrder = 1;
+        rackGroup.add(panel);
+      });
+      const rackAccent = isRackSelected ? 0xfacc15 : new THREE.Color(room?.colorHex || '#38bdf8');
+      const accentMat = new THREE.MeshBasicMaterial({ color: rackAccent, toneMapped: false });
+      const accentBar = new THREE.Mesh(new THREE.BoxGeometry(rw - 0.02, 0.018, 0.012), accentMat);
+      accentBar.position.set(0, rh - 0.075, rd / 2 + 0.002);
+      rackGroup.add(accentBar);
+      const baseAccent = new THREE.Mesh(new THREE.BoxGeometry(rw - 0.02, 0.012, 0.012), accentMat);
+      baseAccent.position.set(0, 0.085, rd / 2 + 0.002);
+      rackGroup.add(baseAccent);
+
       // Front yellow cable entry funnel (for intra-room Jarretières)
       const funnelGeo = new THREE.BoxGeometry(0.18, 0.16, 0.18);
       const funnelMat = new THREE.MeshStandardMaterial({
@@ -1396,6 +1498,17 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         bezelMesh.userData = chassisMesh.userData;
         eqGroup.add(bezelMesh);
         interactables.push(bezelMesh);
+
+        // Voyants en façade des équipements actifs : alimentation fixe, activité qui clignote
+        if (eq.category !== 'patch_panel') {
+          [0x22c55e, 0x22c55e, 0x38bdf8].forEach((ledHex, li) => {
+            const ledMat = new THREE.MeshBasicMaterial({ color: ledHex, transparent: true, toneMapped: false });
+            const led = new THREE.Mesh(ledGeo, ledMat);
+            led.position.set(-chassisW / 2 + 0.03 + li * 0.024, eqHeightM * 0.3, chassisD / 2 + 0.025);
+            eqGroup.add(led);
+            if (li > 0) statusLeds.push({ material: ledMat, phase: li * 1.7 + eq.uPosition, speed: 3 + li * 1.3 });
+          });
+        }
 
         // Individual 3D Optical Ports along the Front Faceplate (Enlarged for easy 3D picking)
         const portCount = eq.ports.length;
@@ -2045,6 +2158,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     sceneObjectsRef.current.explodables = explodables;
     sceneObjectsRef.current.routeGlowMaterials = routeGlowMaterials;
     sceneObjectsRef.current.routeBeacons = routeBeacons;
+    sceneObjectsRef.current.statusLeds = statusLeds;
 
     renderer.compile(scene, camera);
   }, [site, highlightedFiberIds, selectedEntity, patchingDraftSource, isPatchingMode, explodedFactor, showUnderfloor, highlightTrunks]);
