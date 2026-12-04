@@ -284,3 +284,57 @@ export function suggestPathwayIds(
   const chain = findPathwayChain(candidates, rackExitPoint(rackA, face), rackExitPoint(rackB, face));
   return chain ? chain.map((pw) => pw.id) : [];
 }
+
+// Position approchée d'un port : au centre de l'équipement, sur la face avant ou arrière de la baie
+// (mêmes cotes que la scène 3D : socle de 12 cm, 42U répartis sur la hauteur utile).
+export function portPoint(rack: Rack, uPosition: number, uHeight: number, face: 'front' | 'rear'): Vec3 {
+  const uUnit = (rack.heightM - 0.26) / rack.uTotal;
+  const y = 0.12 + (uPosition - 1) * uUnit + (uHeight * uUnit) / 2;
+  const side = face === 'front' ? 1 : -1;
+  const [x, , z] = rack.position3D;
+  return [x, y, z + side * Math.cos(rack.rotationY) * (Math.max(0.68, rack.depthM) / 2)];
+}
+
+const polylineLength = (pts: Vec3[]) =>
+  pts.slice(1).reduce((sum, p, i) => sum + length(sub(p, pts[i])), 0);
+
+// Longueur de câble d'après le trajet réel (chemins de câbles compris), arrondie au 0,5 m
+// supérieur : +5 % de mou et une réserve en bout (lovage) de 3 m pour une rocade, 0,5 m sinon.
+export function estimateCableLength(
+  pathways: CablePathway[],
+  a: { rack: Rack; uPosition: number; uHeight: number },
+  b: { rack: Rack; uPosition: number; uHeight: number },
+  kind: 'trunk_cable' | 'patch_cord' | 'cross_connect_jumper',
+  pathwayIds: string[]
+): number {
+  const face = kind === 'trunk_cable' ? 'rear' : 'front';
+  const pa = portPoint(a.rack, a.uPosition, a.uHeight, face);
+  const pb = portPoint(b.rack, b.uPosition, b.uHeight, face);
+  let run: number;
+  if (a.rack.id === b.rack.id) {
+    // Dans la même baie : par la goulotte verticale, avec le détour en façade
+    run = Math.abs(pa[1] - pb[1]) + 0.6;
+  } else {
+    const exitA = rackExitPoint(a.rack, face);
+    const exitB = rackExitPoint(b.rack, face);
+    const chain = findPathwayChain(
+      pathways.filter((pw) => pathwayIds.includes(pw.id)),
+      [pa[0], 0, exitA[2]],
+      [pb[0], 0, exitB[2]]
+    );
+    run = chain
+      ? polylineLength(
+          routeCable(
+            { port: pa, exit: [pa[0], 0, exitA[2]] },
+            { port: pb, exit: [pb[0], 0, exitB[2]] },
+            chain,
+            new Map(),
+            0.03
+          ).points
+        )
+      : // Sans chemin : trajet en équerre au-dessus des baies (montée, parcours, descente)
+        Math.abs(pa[0] - pb[0]) + Math.abs(pa[2] - pb[2]) + (2.4 - pa[1]) + (2.4 - pb[1]);
+  }
+  const reserve = kind === 'trunk_cable' ? 3 : 0.5;
+  return Math.ceil((run * 1.05 + reserve) * 2) / 2;
+}

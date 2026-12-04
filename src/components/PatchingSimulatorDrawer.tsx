@@ -24,7 +24,7 @@ import {
 import { calculateSegmentLossDb } from '../utils/opticalCalculations';
 import { trunkJacketHex } from '../utils/fiberColors';
 import { fiberIdOnPortFace, isPortFaceFree } from '../utils/portFaces';
-import { CablePassage, suggestPathwayIds } from '../utils/cableRouting';
+import { CablePassage, estimateCableLength, suggestPathwayIds } from '../utils/cableRouting';
 import { uniqueFiberCode } from '../utils/siteEditing';
 
 interface PatchingSimulatorDrawerProps {
@@ -74,7 +74,8 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
 
   const [connectorA, setConnectorA] = useState<ConnectorType>('LC/APC');
   const [connectorB, setConnectorB] = useState<ConnectorType>('LC/APC');
-  const [lengthMeters, setLengthMeters] = useState<number>(5.0);
+  // Longueur saisie à la main ; sinon, celle estimée d'après le trajet réel
+  const [lengthOverride, setLengthOverride] = useState<number | null>(null);
   const [spliceCount, setSpliceCount] = useState<number>(0);
   // Passage du câble : par les chemins aériens ou sous le faux plancher
   const [passage, setPassage] = useState<CablePassage>('overhead');
@@ -103,18 +104,18 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
     if (kind === 'cross_connect_jumper') {
       setSourceEqId('eq-mmr-tiroir-sfr-24fo');
       setTargetEqId('eq-mmr-tiroir-cli-12fo');
-      setLengthMeters(5.0);
+      setLengthOverride(null);
       setSpliceCount(0);
     } else if (kind === 'patch_cord') {
       setSourceEqId('eq-sfr-swag');
       setTargetEqId('eq-sfr-tiroir-24fo');
-      setLengthMeters(2.5);
+      setLengthOverride(null);
       setSpliceCount(0);
     } else {
       setSourceEqId('eq-sfr-tiroir-24fo');
       setTargetEqId('eq-mmr-tiroir-sfr-24fo');
       setTrunkCapacity('24FO');
-      setLengthMeters(45.0);
+      setLengthOverride(null);
       setSpliceCount(2);
     }
   };
@@ -197,6 +198,17 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
           cableKind === 'trunk_cable' ? 'rear' : 'front'
         )
       : [];
+  const estimatedLength =
+    sourceRack && targetRack && sourceEq && targetEq
+      ? estimateCableLength(
+          site.pathways,
+          { rack: sourceRack, uPosition: sourceEq.uPosition, uHeight: sourceEq.uHeight },
+          { rack: targetRack, uPosition: targetEq.uPosition, uHeight: targetEq.uHeight },
+          cableKind,
+          plannedPathwayIds
+        )
+      : 2.5;
+  const lengthMeters = lengthOverride ?? estimatedLength;
   const plannedPathwayNames = plannedPathwayIds
     .map((id) => site.pathways.find((pw) => pw.id === id)?.code ?? id)
     .join(' → ');
@@ -823,7 +835,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                   max={500}
                   step={0.5}
                   value={lengthMeters}
-                  onChange={(e) => setLengthMeters(Number(e.target.value))}
+                  onChange={(e) => setLengthOverride(Number(e.target.value))}
                   className="w-full px-2.5 py-2 text-xs font-mono bg-slate-950 border border-slate-700 rounded-lg text-slate-100"
                 />
                 <input
@@ -836,6 +848,22 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                   className="w-16 px-2 py-2 text-xs font-mono bg-slate-950 border border-slate-700 rounded-lg text-slate-100"
                 />
               </div>
+              <p className="text-[11px] text-slate-400 mt-1">
+                {lengthOverride === null ? (
+                  <>Longueur estimée d&apos;après le trajet (réserve comprise).</>
+                ) : (
+                  <>
+                    Saisie manuelle · estimée : {estimatedLength} m{' '}
+                    <button
+                      type="button"
+                      onClick={() => setLengthOverride(null)}
+                      className="text-sky-300 hover:underline"
+                    >
+                      Reprendre l&apos;estimation
+                    </button>
+                  </>
+                )}
+              </p>
             </div>
 
             <div>

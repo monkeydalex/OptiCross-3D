@@ -36,6 +36,7 @@ import {
   Port,
 } from './types/telecom';
 import {
+  calculateSegmentLossDb,
   buildOpticalBudgetForFibers,
   traceEndToEndChainFromPortOrFiber,
 } from './utils/opticalCalculations';
@@ -57,7 +58,7 @@ import { LibraryInventoryModal } from './components/LibraryInventoryModal';
 import { EntityEditorDrawer } from './components/EntityEditorDrawer';
 import { trunkJacketHex } from './utils/fiberColors';
 import { isPortFaceFree } from './utils/portFaces';
-import { suggestPathwayIds } from './utils/cableRouting';
+import { estimateCableLength, suggestPathwayIds } from './utils/cableRouting';
 import {
   clearSavedSite,
   downloadSiteFile,
@@ -394,6 +395,23 @@ export default function App() {
     const trunkCapacity = srcEq.trunkCapacity || dstEq.trunkCapacity || '24FO';
     while (usedCodes.has(codeFor(codeSeq))) codeSeq++;
 
+    // Chemins, longueur et perte calculés d'après le trajet réel (au lieu de valeurs fixes)
+    const pathwayIds =
+      srcRack && dstRack
+        ? suggestPathwayIds(site.pathways, 'overhead', srcRack, dstRack, kind === 'trunk_cable' ? 'rear' : 'front')
+        : [];
+    const spliceCount = kind === 'trunk_cable' ? 2 : 0;
+    const lengthMeters =
+      srcRack && dstRack
+        ? estimateCableLength(
+            site.pathways,
+            { rack: srcRack, uPosition: srcEq.uPosition, uHeight: srcEq.uHeight },
+            { rack: dstRack, uPosition: dstEq.uPosition, uHeight: dstEq.uHeight },
+            kind,
+            pathwayIds
+          )
+        : 2.5;
+
     const newFiber: FiberConnection = {
       id: `fib-3d-${Date.now()}`,
       name:
@@ -427,20 +445,17 @@ export default function App() {
           : kind === 'cross_connect_jumper'
           ? '#f59e0b'
           : '#facc15',
-      lengthMeters:
-        kind === 'trunk_cable' ? 42.0 : srcEq.rackId === dstEq.rackId ? 2.5 : 6.0,
-      pathwayIds:
-        srcRack && dstRack
-          ? suggestPathwayIds(
-              site.pathways,
-              'overhead',
-              srcRack,
-              dstRack,
-              kind === 'trunk_cable' ? 'rear' : 'front'
-            )
-          : [],
-      attenuationDb: kind === 'trunk_cable' ? 0.41 : 0.28,
-      spliceCount: kind === 'trunk_cable' ? 2 : 0,
+      lengthMeters,
+      pathwayIds,
+      attenuationDb: calculateSegmentLossDb(
+        'OS2',
+        1310,
+        lengthMeters,
+        srcPort.connector,
+        dstPort.connector,
+        spliceCount
+      ),
+      spliceCount,
       installedDate: new Date().toISOString().slice(0, 10),
       customAttributes: [
         {

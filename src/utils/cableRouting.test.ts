@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { INITIAL_TELECOM_SITE } from '../data/initialSiteData';
 import type { CablePathway } from '../types/telecom';
 import {
+  estimateCableLength,
   findPathwayChain,
   laneForIndex,
   projectOnPolyline,
@@ -116,5 +117,41 @@ describe('passage sous le faux plancher', () => {
       expect(point[1]).toBeLessThan(0);
       expectInsideTray(point, pathway(pathwayId));
     }
+  });
+});
+
+describe('longueur de câble d’après le trajet réel', () => {
+  const eq = (id: string) => {
+    const e = site.equipments.find((x) => x.id === id);
+    if (!e) throw new Error(`Équipement introuvable : ${id}`);
+    return { rack: rack(e.rackId), uPosition: e.uPosition, uHeight: e.uHeight };
+  };
+
+  test('une jarretière dans la même baie mesure quelques mètres au plus', () => {
+    const len = estimateCableLength(site.pathways, eq('eq-sfr-swag'), eq('eq-sfr-tiroir-24fo'), 'patch_cord', []);
+    expect(len).toBeGreaterThan(0.5);
+    expect(len).toBeLessThanOrEqual(3);
+  });
+
+  test('une rocade suit les chemins : plus longue que la distance à vol d’oiseau', () => {
+    const a = eq('eq-sfr-tiroir-24fo');
+    const b = eq('eq-mmr-tiroir-sfr-24fo');
+    const len = estimateCableLength(site.pathways, a, b, 'trunk_cable', ['path-op-branch', 'path-main-spine']);
+    const direct = Math.hypot(a.rack.position3D[0] - b.rack.position3D[0], a.rack.position3D[2] - b.rack.position3D[2]);
+    expect(len).toBeGreaterThan(direct + 3);
+    expect(len).toBeLessThan(40);
+    expect(len * 2).toBe(Math.round(len * 2)); // arrondi au demi-mètre
+  });
+
+  test('plus les baies sont éloignées, plus le câble est long', () => {
+    const near = estimateCableLength(site.pathways, eq('eq-sfr-tiroir-24fo'), eq('eq-mmr-tiroir-sfr-24fo'), 'trunk_cable', ['path-op-branch', 'path-main-spine']);
+    const far = estimateCableLength(site.pathways, eq('eq-sfr-tiroir-24fo'), eq('eq-mmr-tiroir-cli-12fo'), 'trunk_cable', ['path-op-branch', 'path-main-spine']);
+    expect(far).toBeGreaterThan(near);
+  });
+
+  test('sous le faux plancher aussi', () => {
+    const len = estimateCableLength(site.pathways, eq('eq-mmr-tiroir-cli-12fo'), eq('eq-cli-tiroir-12fo'), 'trunk_cable', ['uf-spine', 'uf-cl-branch']);
+    expect(len).toBeGreaterThan(8);
+    expect(len).toBeLessThan(40);
   });
 });
