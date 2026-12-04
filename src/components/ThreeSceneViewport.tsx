@@ -2128,6 +2128,16 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
               </p>
             </div>
           </div>
+          <div className="flex items-start gap-2 pt-1 border-t border-slate-800/80">
+            <span className="w-3.5 h-2.5 rounded-xs border border-dashed border-slate-400 mt-1 shrink-0" />
+            <div>
+              <span className="font-semibold text-slate-200">Passage sous faux plancher</span>
+              <p className="text-slate-400 leading-tight">
+                Certains câbles descendent sous les dalles du sol. Bouton « Sous faux plancher » (en bas) pour les
+                voir.
+              </p>
+            </div>
+          </div>
         </div>
       </div>
       )}

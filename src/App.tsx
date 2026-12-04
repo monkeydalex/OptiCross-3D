@@ -15,6 +15,7 @@ import {
   FolderOpen,
   RotateCcw,
   RefreshCw,
+  CircleHelp,
   Grid3X3,
   Unplug,
   CheckCircle2,
@@ -57,6 +58,7 @@ import {
 import { PatchingSimulatorDrawer } from './components/PatchingSimulatorDrawer';
 import { LibraryInventoryModal } from './components/LibraryInventoryModal';
 import { EntityEditorDrawer } from './components/EntityEditorDrawer';
+import { HelpModal } from './components/HelpModal';
 import { trunkJacketHex } from './utils/fiberColors';
 import { isPortFaceFree } from './utils/portFaces';
 import { estimateCableLength, suggestPathwayIds } from './utils/cableRouting';
@@ -72,7 +74,17 @@ import { createHistory, recordChange, redo, undo } from './utils/history';
 import { formatBuildDate } from './utils/appVersion';
 import { EXPORT_UNAVAILABLE_MESSAGE, exportPdfReport, exportSvgDiagram } from './utils/exportOnDemand';
 
-type ActiveOverlay = 'none' | 'plan_2d' | 'patching' | 'library' | 'editor' | 'export_menu';
+type ActiveOverlay = 'none' | 'plan_2d' | 'patching' | 'library' | 'editor' | 'export_menu' | 'help';
+
+// L'aide s'ouvre d'elle-même à la toute première visite seulement
+const HELP_SEEN_KEY = 'opticross3d.helpSeen';
+function isFirstVisit(): boolean {
+  try {
+    return localStorage.getItem(HELP_SEEN_KEY) === null;
+  } catch {
+    return false; // stockage indisponible : ne pas imposer l'aide à chaque ouverture
+  }
+}
 
 // Panneaux d'information superposés à la scène 3D, masquables un par un ou tous
 // d'un coup (mode immersif). Le choix est mémorisé dans le navigateur.
@@ -188,7 +200,17 @@ export default function App() {
     }
   }, [panels]);
 
-  const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>('none');
+  const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>(() =>
+    isFirstVisit() ? 'help' : 'none'
+  );
+  useEffect(() => {
+    if (activeOverlay !== 'help') return;
+    try {
+      localStorage.setItem(HELP_SEEN_KEY, '1');
+    } catch {
+      // stockage indisponible : l'aide se rouvrira simplement à la prochaine visite
+    }
+  }, [activeOverlay]);
   const [planModalTab, setPlanModalTab] = useState<PlanModalTab>('logical_physical');
 
   const [isPatchingMode, setIsPatchingMode] = useState<boolean>(false);
@@ -243,6 +265,8 @@ export default function App() {
         setDockCollapsed((prev) => !prev);
       } else if (key === 'i') {
         toggleImmersive();
+      } else if (e.key === '?') {
+        setActiveOverlay('help');
       } else if (key === 'l') {
         setPanels((prev) => ({ ...prev, legend: !prev.legend }));
       }
@@ -781,6 +805,14 @@ export default function App() {
         {/* Zone 3: 1 primary action */}
         <div className="relative flex items-center gap-1.5 shrink-0">
           <button
+            onClick={() => setActiveOverlay(activeOverlay === 'help' ? 'none' : 'help')}
+            title="Aide : à quoi sert l'application, glossaire, raccourcis (touche ?)"
+            aria-label="Aide"
+            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+          >
+            <CircleHelp className="w-4 h-4" />
+          </button>
+          <button
             onClick={handleUndo}
             disabled={!canUndo}
             title="Annuler la dernière modification (Ctrl+Z)"
@@ -1021,15 +1053,39 @@ export default function App() {
             <span aria-hidden="true" className="text-slate-600">
               ·
             </span>
-            <span className="text-amber-300">
+            <span
+              className="text-amber-300"
+              title="Perte : affaiblissement de la lumière sur tout le parcours (longueur, connecteurs, soudures). Plus c'est petit, mieux c'est."
+            >
               Perte -{activeOpticalBudget.totalAttenuationDb.toFixed(2)} dB
             </span>
             <span aria-hidden="true" className="text-slate-600">
               ·
             </span>
-            <span className="text-emerald-400">
+            <span
+              className="text-emerald-400"
+              title="Signal reçu (RX) : puissance de lumière qui arrive au bout du parcours."
+            >
               RX {activeOpticalBudget.rxPowerDbm.toFixed(2)} dBm
             </span>
+            {activeOpticalBudget.hops.length > 0 && (
+              <span
+                title={`Marge de ${activeOpticalBudget.opticalMarginDb.toFixed(2)} dB au-dessus du minimum que le récepteur sait capter (correct à partir de 4,5 dB, insuffisant sous 1,5 dB).`}
+                className={`px-1.5 py-0.5 rounded font-sans font-semibold ${
+                  activeOpticalBudget.status === 'optimal'
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : activeOpticalBudget.status === 'warning'
+                    ? 'bg-amber-500/15 text-amber-300'
+                    : 'bg-rose-500/15 text-rose-300'
+                }`}
+              >
+                {activeOpticalBudget.status === 'optimal'
+                  ? 'Signal correct ✓'
+                  : activeOpticalBudget.status === 'warning'
+                  ? 'Signal à surveiller'
+                  : 'Signal insuffisant'}
+              </span>
+            )}
           </div>
           </>
           )}
@@ -1231,7 +1287,8 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-2 max-w-full">
-                  <label className="text-xs text-slate-400 whitespace-nowrap shrink-0">
+                  <label
+                    title="Choisissez le parcours (circuit) à mettre en évidence dans la scène et à analyser dans le bandeau" className="text-xs text-slate-400 whitespace-nowrap shrink-0">
                     Scénario Monomode OS2 :
                   </label>
                   <select
@@ -1255,7 +1312,8 @@ export default function App() {
               <div className="pt-2.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex flex-wrap items-center gap-5">
                   <div className="flex items-center gap-2.5">
-                    <span className="text-xs text-slate-300 whitespace-nowrap">
+                    <span
+                    title="Écarte verticalement les équipements et les chemins de câbles pour mieux voir l'intérieur des baies" className="text-xs text-slate-300 whitespace-nowrap">
                       Vue Éclatée 3D :
                     </span>
                     <input
@@ -1273,7 +1331,8 @@ export default function App() {
                   </div>
 
                   <div className="flex items-center gap-2.5">
-                    <span className="text-xs text-slate-300 whitespace-nowrap">
+                    <span
+                    title="Vitesse des points lumineux qui parcourent le câble sélectionné (0 pour les arrêter)" className="text-xs text-slate-300 whitespace-nowrap">
                       Flux Optique :
                     </span>
                     <input
@@ -1293,6 +1352,7 @@ export default function App() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
+                    title="Afficher ou masquer les chemins de câbles (goulottes au-dessus des baies et sous le plancher)"
                     onClick={() => setShowPathways(!showPathways)}
                     className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                       showPathways
@@ -1322,6 +1382,7 @@ export default function App() {
                   </button>
 
                   <button
+                    title="Afficher ou masquer les panneaux de texte dans la scène (noms des salles, baies, câbles)"
                     onClick={() => setShowLabels3D(!showLabels3D)}
                     className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                       showLabels3D
@@ -1333,6 +1394,7 @@ export default function App() {
                   </button>
 
                   <button
+                    title="Ouvrir le plan des dalles du sol pour voir ou déplacer les baies (une baie par dalle de 60 × 60 cm)"
                     onClick={() => {
                       setPlanModalTab('calepinage_grid');
                       setActiveOverlay('plan_2d');
@@ -1344,6 +1406,7 @@ export default function App() {
                   </button>
 
                   <button
+                    title="Poser ou retirer un câble : cliquez ensuite sur deux ports libres dans la scène, ou utilisez l'atelier de brassage"
                     onClick={() => {
                       setIsPatchingMode(!isPatchingMode);
                       if (!isPatchingMode) setActiveOverlay('patching');
@@ -1359,6 +1422,7 @@ export default function App() {
                   </button>
 
                   <button
+                    title="Ouvrir l'éditeur pour modifier le nom, la position ou les caractéristiques de l'élément sélectionné"
                     onClick={() =>
                       setActiveOverlay(
                         activeOverlay === 'editor' ? 'none' : 'editor'
@@ -1438,6 +1502,8 @@ export default function App() {
             onClose={() => setActiveOverlay('none')}
           />
         )}
+
+        {activeOverlay === 'help' && <HelpModal onClose={() => setActiveOverlay('none')} />}
 
         {activeOverlay === 'editor' && (
           <EntityEditorDrawer
