@@ -186,10 +186,10 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
             <Package className="w-5 h-5 text-amber-400" />
             <div>
               <h2 className="text-lg font-bold text-slate-100">
-                Bibliothèque Dynamique &amp; Inventaire Temps Réel (100% Monomode OS2)
+                Bibliothèque et inventaire
               </h2>
               <p className="text-xs text-slate-400">
-                Déployez des Tiroirs Tête de Câble (12FO, 24FO, 48FO), Routeurs SFR/Client et suivez les Câbles Rocades vs Jarretières.
+                Installez des tiroirs, routeurs et switchs dans les baies, et suivez l'occupation des ports et des câbles.
               </p>
             </div>
           </div>

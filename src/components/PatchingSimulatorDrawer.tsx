@@ -363,7 +363,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
           <Cable className="w-5 h-5 text-amber-400" />
           <div>
             <h2 className="text-sm font-bold text-slate-100">
-              Atelier de Brassage 3D &amp; Gestion des Ports (OS2)
+              Atelier de brassage
             </h2>
             <p className="text-[11px] text-slate-400">
               Brasser un port libre · Débrancher proprement un port connecté

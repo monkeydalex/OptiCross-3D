@@ -389,10 +389,10 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
           <Sliders className="w-5 h-5 text-amber-400" />
           <div>
             <h2 className="text-sm font-bold text-slate-100">
-              Éditeur Réseau &amp; Attributs Techniques (OS2)
+              Éditeur et attributs
             </h2>
             <p className="text-[11px] text-slate-400">
-              Personnalisez les noms, codes, rocades 24FO/12FO et jarretières
+              Modifiez les noms, codes et caractéristiques du site, des baies et des câbles
             </p>
           </div>
         </div>

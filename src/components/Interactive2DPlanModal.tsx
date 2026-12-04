@@ -131,14 +131,12 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
           </button>
           <div>
             <h2 className="text-base md:text-lg font-bold text-slate-100">
-              Plan Physique 2D Simplifié · Calepinage Dalles 60×60 cm (Sans Demi-Baie) · Baie Avant / Arrière
+              Plan 2D et calepinage
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              <strong className="text-amber-300">1 Baie = 1 Dalle 60×60 cm</strong>{' '}
-              <span aria-hidden="true">·</span>{' '}
-              <strong className="text-emerald-400">Baie Avant = Brassage Jarretières OS2</strong>{' '}
-              <span aria-hidden="true">·</span>{' '}
-              <strong className="text-sky-400">Baie Arrière = Arrivée Câbles Rocades (24FO / 12FO)</strong>
+              Une baie par dalle de 60 × 60 cm <span aria-hidden="true">·</span>{' '}
+              <span className="text-amber-300">face avant : jarretières</span> <span aria-hidden="true">·</span>{' '}
+              <span className="text-sky-400">face arrière : rocades</span>
             </p>
           </div>
 

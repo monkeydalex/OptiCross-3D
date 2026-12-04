@@ -2,6 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   TelecomSite,
   SelectedEntityRef,
@@ -54,6 +58,7 @@ interface ThreeSceneViewportProps {
   showNavPanel: boolean;
   onSetShowNavPanel: (open: boolean) => void;
   highlightTrunks: boolean;
+  glowEffects: boolean;
 }
 
 interface HoverTooltip {
@@ -192,6 +197,11 @@ function drawLabelCanvasTexture(
   return texture;
 }
 
+// Couleur « lumineuse » : au-delà de 1, seule partie de l'image que le halo (bloom) fait rayonner.
+// Les textes et surfaces ordinaires restent sous ce seuil et ne bavent pas.
+const glowColor = (hex: THREE.ColorRepresentation, intensity: number) =>
+  new THREE.Color(hex).multiplyScalar(intensity);
+
 // Fond de scène : dégradé vertical bleu nuit (plus doux qu'un aplat noir)
 function createSkyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -310,6 +320,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
   showNavPanel,
   onSetShowNavPanel,
   highlightTrunks,
+  glowEffects,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [hoverTooltip, setHoverTooltip] = useState<HoverTooltip | null>(null);
@@ -317,6 +328,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
   const [mouseLeftMode, setMouseLeftMode] = useState<'orbit' | 'pan'>('orbit');
   const [viewSide, setViewSide] = useState<'front' | 'rear'>('front');
   const pressedKeysRef = useRef<Set<string>>(new Set());
+  // Dernier circuit affiché : un fondu accompagne le passage d'un scénario à l'autre
+  const lastHighlightKeyRef = useRef<string | null>(null);
 
   const stateRef = useRef({
     site,
@@ -331,6 +344,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     onPortClickForPatching,
     isPatchingMode,
     showUnderfloor,
+    glowEffects,
   });
 
   useEffect(() => {
@@ -347,6 +361,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       onPortClickForPatching,
       isPatchingMode,
       showUnderfloor,
+      glowEffects,
     };
   }, [
     site,
@@ -361,6 +376,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     onPortClickForPatching,
     isPatchingMode,
     showUnderfloor,
+    glowEffects,
   ]);
 
   const cameraGoalRef = useRef<{
@@ -571,6 +587,14 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
+
+    // Halo lumineux (bloom) sur les seules couleurs « lumineuses » (> 1) : câbles en surbrillance,
+    // impulsions, voyants, plafonniers. Calculé à mi-résolution pour rester léger.
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(width / 2, height / 2), 0.6, 0.3, 1.05);
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
 
     const handleContextLost = (e: Event) => {
       e.preventDefault();
@@ -802,6 +826,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      composer.setSize(w, h);
+      bloomPass.resolution.set(w / 2, h / 2);
     };
     window.addEventListener('resize', handleResize);
 
@@ -923,7 +949,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         beacons[i].scale.setScalar(beaconScale);
       }
 
-      renderer.render(scene, camera);
+      if (stateRef.current.glowEffects && !isHeadless) composer.render();
+      else renderer.render(scene, camera);
     };
 
     animate();
@@ -940,6 +967,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       controls.dispose();
+      composer.dispose();
       renderer.dispose();
     };
   }, []);
@@ -948,6 +976,12 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
   useEffect(() => {
     const { scene, dynamicRoot, renderer, camera } = sceneObjectsRef.current;
     if (!scene || !dynamicRoot || !renderer || !camera) return;
+
+    const highlightKey = `${highlightTrunks}|${highlightedFiberIds.join(',')}`;
+    if (lastHighlightKeyRef.current !== null && lastHighlightKeyRef.current !== highlightKey) {
+      renderer.domElement.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 450, easing: 'ease-out' });
+    }
+    lastHighlightKeyRef.current = highlightKey;
 
     while (dynamicRoot.children.length > 0) {
       const child = dynamicRoot.children[0];
@@ -1087,26 +1121,10 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         roomGroup.add(pillar);
       });
 
-      // Plafonniers LED (luminaires courts), légèrement teintés de la couleur de la salle
-      const lampMat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0xe2e8f0).lerp(roomColor, 0.3),
-        transparent: true,
-        opacity: 0.55,
-        toneMapped: false,
-      });
-      const lampGeo = new THREE.BoxGeometry(0.9, 0.02, 0.16);
-      [-room.bounds.width / 3, 0, room.bounds.width / 3].forEach((lx) => {
-        [-room.bounds.depth / 4, room.bounds.depth / 4].forEach((lz) => {
-          const lamp = new THREE.Mesh(lampGeo, lampMat);
-          lamp.position.set(lx, 2.95, lz);
-          roomGroup.add(lamp);
-        });
-      });
-
       // Calepinage 6x6 Floor Axis Strip (Colonnes A..F — 1 Dalle 60x60cm = 1 Baie)
       const colAxisTex = createLabelCanvasTexture(
-        'CALEPINAGE 60×60 CM (1 DALLE = 1 BAIE) :   [ COL A ]    [ COL B ]    [ COL C ]    [ COL D ]    [ COL E ]    [ COL F ]',
-        `Grille ${room.code} (Sans Demi-Baie) · Lignes 01 (Nord Arrière) → 06 (Sud)`,
+        'Colonnes A   ·   B   ·   C   ·   D   ·   E   ·   F',
+        `Dalles 60 × 60 cm · rangées 01 (nord) à 06 (sud)`,
         room.colorHex,
         maxAnisotropy,
         920,
@@ -1116,7 +1134,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       const colAxisMat = new THREE.MeshBasicMaterial({
         map: colAxisTex,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.4,
       });
       const colAxisMesh = new THREE.Mesh(colAxisGeo, colAxisMat);
       colAxisMesh.rotation.x = -Math.PI / 2;
@@ -1124,13 +1142,10 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       roomGroup.add(colAxisMesh);
 
       // Central Front Patching Aisle (Allée Centrale Baie Avant) floor strip indicator inside room
-      const aisleLabel =
-        room.type === 'mmr'
-          ? 'ALLÉE CENTRALE CROSS-CONNECT MMR (ACCÈS BAIE AVANT · JARRETIÈRES)'
-          : 'ALLÉE CENTRALE DE BRASSAGE (ACCÈS BAIE AVANT · JARRETIÈRES OS2)';
+      const aisleLabel = room.type === 'mmr' ? 'Allée cross-connect' : 'Allée de brassage';
       const aisleStripTex = createLabelCanvasTexture(
         aisleLabel,
-        'Baie Avant = Ports & Jarretières · Baie Arrière = Câbles Rocades 24FO/12FO',
+        'Faces avant des baies : ports et jarretières',
         '#f59e0b',
         maxAnisotropy,
         780,
@@ -1140,7 +1155,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       const aisleStripMat = new THREE.MeshBasicMaterial({
         map: aisleStripTex,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.45,
       });
       const aisleStripMesh = new THREE.Mesh(aisleStripGeo, aisleStripMat);
       aisleStripMesh.rotation.x = -Math.PI / 2;
@@ -1155,6 +1170,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         roughness: 0.1,
         metalness: 0.1,
         clearcoat: 1.0,
+        // Reflet atténué : sans cela il dépasse le seuil du halo et la vitre s'illumine
+        envMapIntensity: 0.25,
         depthWrite: false,
       });
       const backGlass = new THREE.Mesh(backGlassGeo, glassMat);
@@ -1162,15 +1179,17 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       backGlass.renderOrder = 2;
       roomGroup.add(backGlass);
 
+      const bannerTitle =
+        room.type === 'mmr' ? 'Salle MMR' : room.type === 'operator' ? 'Salle Opérateur' : 'Salle Client';
       const bannerSubtitle =
         room.type === 'mmr'
-          ? 'ACCÈS EXCLUSIF HÉBERGEUR · CROSS-CONNECT OS2'
+          ? 'Meet-Me Room · accès réservé à l’hébergeur'
           : room.type === 'operator'
-          ? 'BAIE SFR · DÉPART CÂBLE ROCADE 24FO VERS MMR'
-          : 'BAIE CLIENT · DÉPART CÂBLE ROCADE 12FO VERS MMR';
+          ? 'POP SFR · rocades 24FO vers la MMR'
+          : 'Espace privatif · rocades 12FO vers la MMR';
 
       const bannerTex = createLabelCanvasTexture(
-        room.name.toUpperCase(),
+        bannerTitle,
         bannerSubtitle,
         room.colorHex,
         maxAnisotropy,
@@ -1271,8 +1290,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
 
       // 1. FRONT FLOOR PLAQUE ("BAIE AVANT — JARRETIÈRES")
       const frontPlaqueTex = createLabelCanvasTexture(
-        `▼ BAIE AVANT · ${rack.calepinage.tileRangeLabel.toUpperCase()}`,
-        `Façade Brassage Jarretières OS2 · ${rack.code}`,
+        '▼ Face avant',
+        'Ports et jarretières',
         '#f59e0b',
         maxAnisotropy,
         460,
@@ -1291,8 +1310,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
 
       // 2. REAR FLOOR PLAQUE ("BAIE ARRIÈRE — ARRIVÉE ROCADES 24FO/12FO")
       const rearPlaqueTex = createLabelCanvasTexture(
-        `▲ BAIE ARRIÈRE · ${rack.calepinage.tileRangeLabel.toUpperCase()}`,
-        `Fond de Baie : Arrivée Câbles Rocades (24FO/12FO)`,
+        '▲ Face arrière',
+        'Arrivée des rocades',
         '#0284c7',
         maxAnisotropy,
         460,
@@ -1353,7 +1372,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         rackGroup.add(panel);
       });
       const rackAccent = isRackSelected ? 0xfacc15 : new THREE.Color(room?.colorHex || '#38bdf8');
-      const accentMat = new THREE.MeshBasicMaterial({ color: rackAccent, toneMapped: false });
+      const accentMat = new THREE.MeshBasicMaterial({ color: glowColor(rackAccent, 1.8), toneMapped: false });
       const accentBar = new THREE.Mesh(new THREE.BoxGeometry(rw - 0.02, 0.018, 0.012), accentMat);
       accentBar.position.set(0, rh - 0.075, rd / 2 + 0.002);
       rackGroup.add(accentBar);
@@ -1396,8 +1415,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       });
 
       const rackLabelTex = createLabelCanvasTexture(
-        `${rack.code} · ${rack.calepinage.tileColumn}-${String(rack.calepinage.tileRow).padStart(2, '0')}`,
-        `${rack.calepinage.rowLabel} · ${rack.calepinage.positionInRow}`,
+        rack.code,
+        `Dalle ${rack.calepinage.tileColumn}-${String(rack.calepinage.tileRow).padStart(2, '0')}`,
         room?.colorHex || '#38bdf8',
         maxAnisotropy,
         460,
@@ -1502,7 +1521,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         // Voyants en façade des équipements actifs : alimentation fixe, activité qui clignote
         if (eq.category !== 'patch_panel') {
           [0x22c55e, 0x22c55e, 0x38bdf8].forEach((ledHex, li) => {
-            const ledMat = new THREE.MeshBasicMaterial({ color: ledHex, transparent: true, toneMapped: false });
+            const ledMat = new THREE.MeshBasicMaterial({ color: glowColor(ledHex, 4), transparent: true, toneMapped: false });
             const led = new THREE.Mesh(ledGeo, ledMat);
             led.position.set(-chassisW / 2 + 0.03 + li * 0.024, eqHeightM * 0.3, chassisD / 2 + 0.025);
             eqGroup.add(led);
@@ -1661,6 +1680,33 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
           });
         });
       });
+
+      // Obturateurs sur les U libres (face avant), comme dans une vraie baie.
+      // En vue éclatée, les équipements montent : on les retire pour ne pas les chevaucher.
+      if (explodedFactor === 0) {
+        const uUnit = (rh - 0.26) / rack.uTotal;
+        const used = new Set<number>();
+        rackEquipments.forEach((eq) => {
+          for (let u = eq.uPosition; u < eq.uPosition + eq.uHeight; u++) used.add(u);
+        });
+        const blankMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.6, metalness: 0.5 });
+        let runStart = 0;
+        for (let u = 1; u <= rack.uTotal + 1; u++) {
+          const free = u <= rack.uTotal && !used.has(u);
+          if (free && runStart === 0) runStart = u;
+          if (!free && runStart !== 0) {
+            const count = u - runStart;
+            const blank = new THREE.Mesh(
+              new THREE.BoxGeometry(rw - 0.09, count * uUnit - 0.004, 0.008),
+              blankMat
+            );
+            blank.position.set(0, 0.12 + (runStart - 1) * uUnit + (count * uUnit) / 2, (rd - 0.12) / 2 + 0.004);
+            blank.userData = plinthMesh.userData;
+            rackGroup.add(blank);
+            runStart = 0;
+          }
+        }
+      }
     });
 
     // =========================================================================
@@ -1978,7 +2024,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
             return pw !== undefined && isUnderfloorPathway(pw);
           });
           const labelTex = createLabelCanvasTexture(
-            `CÂBLE ROCADE ${fiber.trunkCapacity || '24FO'} OS2`,
+            `Rocade ${fiber.trunkCapacity || '24FO'}`,
             `${passesUnderfloor ? 'Sous faux plancher' : 'Aérien'} · ${fiber.lengthMeters} m · ${fiber.code}`,
             fiber.JacketColorHex,
             maxAnisotropy,
@@ -2052,7 +2098,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       if (emphasized) {
         const coreRadius = isTrunkCable ? 0.042 : isCrossConnect ? 0.04 : 0.03;
         const glowMat = new THREE.MeshBasicMaterial({
-          color: zoneColor,
+          color: zoneColor.clone().multiplyScalar(1.5),
           transparent: true,
           opacity: isSelected || isCrossConnect || trunkFocus ? 0.5 : 0.32,
           // Mélange normal et sans tone mapping : la teinte de la zone reste franche
@@ -2092,7 +2138,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         [srcInfo.posFront, dstInfo.posFront].forEach((pt, i) => {
           const beacon = new THREE.Mesh(
             beaconGeo,
-            new THREE.MeshBasicMaterial({ color: CROSS_CONNECT_HEX, depthTest: false })
+            new THREE.MeshBasicMaterial({ color: glowColor(CROSS_CONNECT_HEX, 3), depthTest: false })
           );
           beacon.position.copy(pt);
           beacon.position.z += 0.02 * (i === 0 ? srcInfo.frontDir : dstInfo.frontDir);
@@ -2104,7 +2150,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         const xc = site.crossConnects.find((c) => c.fiberIds.includes(fiber.id));
         const topPt = curve.getPointAt(0.5);
         const xcTex = createLabelCanvasTexture(
-          'INTERCONNEXION CROSS-CONNECT',
+          'Cross-connect',
           `${xc?.reference ?? fiber.code} · Opérateur ↔ Client`,
           CROSS_CONNECT_HEX,
           maxAnisotropy,
@@ -2127,7 +2173,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         for (let k = 0; k < PULSES_PER_FIBER; k++) {
           const pulseMesh = new THREE.Mesh(
             pulseSphereGeo,
-            new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })
+            new THREE.MeshBasicMaterial({ color: glowColor(0xffffff, 3), depthTest: false })
           );
           const haloMesh = new THREE.Mesh(
             new THREE.SphereGeometry(0.075, 12, 12),

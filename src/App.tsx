@@ -17,6 +17,7 @@ import {
   RefreshCw,
   CircleHelp,
   Sparkles,
+  Sun,
   Grid3X3,
   Unplug,
   CheckCircle2,
@@ -92,6 +93,7 @@ function isFirstVisit(): boolean {
 type PanelKey = 'info' | 'legend' | 'nav' | 'dock';
 type PanelsVisibility = Record<PanelKey, boolean>;
 const PANELS_STORAGE_KEY = 'opticross3d.panels';
+const GLOW_STORAGE_KEY = 'opticross3d.glow';
 
 function loadPanelsVisibility(): PanelsVisibility {
   // Sur petit écran, le bandeau du circuit masquerait la scène : replié par défaut
@@ -177,6 +179,21 @@ export default function App() {
   const [showUnderfloor, setShowUnderfloor] = useState<boolean>(false);
   // Rocades en surbrillance : toutes les rocades inter-salles ressortent, le reste s'estompe
   const [highlightTrunks, setHighlightTrunks] = useState<boolean>(false);
+  // Halo lumineux de la scène 3D : désactivable sur un ordinateur peu puissant, choix mémorisé
+  const [glowEffects, setGlowEffects] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(GLOW_STORAGE_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(GLOW_STORAGE_KEY, glowEffects ? 'on' : 'off');
+    } catch {
+      // Navigation privée : le choix n'est simplement pas mémorisé
+    }
+  }, [glowEffects]);
   const [showLabels3D, setShowLabels3D] = useState<boolean>(true);
   const [panels, setPanels] = useState<PanelsVisibility>(loadPanelsVisibility);
   const setPanel = (key: PanelKey, open: boolean) =>
@@ -1003,6 +1020,7 @@ export default function App() {
           showNavPanel={panels.nav}
           showUnderfloor={showUnderfloor}
           highlightTrunks={highlightTrunks}
+          glowEffects={glowEffects}
           onSetShowNavPanel={(open) => setPanel('nav', open)}
         />
 
@@ -1307,7 +1325,7 @@ export default function App() {
                 <div className="flex items-center gap-2 w-full sm:w-auto max-w-full">
                   <label
                     title="Choisissez le parcours (circuit) à mettre en évidence dans la scène et à analyser dans le bandeau" className="hidden sm:inline text-xs text-slate-400 whitespace-nowrap shrink-0">
-                    Scénario Monomode OS2 :
+                    Scénario :
                   </label>
                   <select
                     value={selectedCrossConnectId}
@@ -1415,6 +1433,20 @@ export default function App() {
                   </button>
 
                   <button
+                    onClick={() => setGlowEffects(!glowEffects)}
+                    aria-pressed={glowEffects}
+                    title="Halo lumineux autour des câbles en surbrillance, des voyants et des éclairages (à désactiver si l'animation est saccadée)"
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                      glowEffects
+                        ? 'bg-slate-800 text-amber-200 border-slate-700'
+                        : 'bg-slate-950 text-slate-500 border-slate-800'
+                    }`}
+                  >
+                    <Sun className="w-3.5 h-3.5" />
+                    Effets lumineux
+                  </button>
+
+                  <button
                     title="Afficher ou masquer les panneaux de texte dans la scène (noms des salles, baies, câbles)"
                     onClick={() => setShowLabels3D(!showLabels3D)}
                     className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
@@ -1423,7 +1455,7 @@ export default function App() {
                         : 'bg-slate-950 text-slate-500 border-slate-800'
                     }`}
                   >
-                    Étiquettes 3D (24FO/12FO)
+                    Étiquettes 3D
                   </button>
 
                   <button
@@ -1435,7 +1467,7 @@ export default function App() {
                     className="px-3 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
                   >
                     <Grid3X3 className="w-3.5 h-3.5 text-amber-400" />
-                    Calepinage Dalles
+                    Calepinage
                   </button>
 
                   <button
