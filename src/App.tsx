@@ -898,14 +898,23 @@ export default function App() {
         {/* Zone 1: Single text element wordmark */}
         <a
           href="#top"
+          aria-label="OptiCross 3D : retour à la vue d'ensemble"
           onClick={(e) => {
             e.preventDefault();
             setActiveOverlay('none');
             setCameraPreset('site_overview');
           }}
-          className="text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
+          className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
         >
-          OptiCross 3D
+          <img
+            src={`${import.meta.env.BASE_URL}icon-192.png`}
+            alt=""
+            width={28}
+            height={28}
+            className="w-7 h-7 rounded-md"
+          />
+          {/* Sur téléphone, le logo seul : le nom ferait sortir les boutons de l'écran */}
+          <span className="hidden sm:inline">OptiCross 3D</span>
         </a>
 
         {/* Zone 2: 5 concise single-line text navigation links */}
