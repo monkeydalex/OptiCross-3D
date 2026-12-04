@@ -110,6 +110,26 @@ function fitTextToWidth(
   return `${shortened.trimEnd()}…`;
 }
 
+// Cache des textures dessinées sur canvas : la scène est reconstruite à chaque sélection,
+// mais ses panneaux changent rarement. Les recréer (et les renvoyer à la carte graphique)
+// coûtait l'essentiel d'une reconstruction. Une texture en cache n'est jamais libérée
+// avec les matériaux ; le cache est vidé s'il grossit trop (textes souvent modifiés).
+const textureCache = new Map<string, THREE.CanvasTexture>();
+const TEXTURE_CACHE_LIMIT = 400;
+
+function cachedTexture(key: string, create: () => THREE.CanvasTexture): THREE.CanvasTexture {
+  const hit = textureCache.get(key);
+  if (hit) return hit;
+  if (textureCache.size >= TEXTURE_CACHE_LIMIT) {
+    textureCache.forEach((tex) => tex.dispose());
+    textureCache.clear();
+  }
+  const texture = create();
+  texture.userData.cached = true;
+  textureCache.set(key, texture);
+  return texture;
+}
+
 function createLabelCanvasTexture(
   title: string,
   subtitle: string,
@@ -117,6 +137,19 @@ function createLabelCanvasTexture(
   maxAnisotropy: number,
   width = 512,
   height = 128
+): THREE.CanvasTexture {
+  return cachedTexture(JSON.stringify(['label', title, subtitle, accentHex, maxAnisotropy, width, height]), () =>
+    drawLabelCanvasTexture(title, subtitle, accentHex, maxAnisotropy, width, height)
+  );
+}
+
+function drawLabelCanvasTexture(
+  title: string,
+  subtitle: string,
+  accentHex: string,
+  maxAnisotropy: number,
+  width: number,
+  height: number
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -159,6 +192,10 @@ function createLabelCanvasTexture(
 }
 
 function createDatacenterTileTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  return cachedTexture(`tile-${maxAnisotropy}`, () => drawDatacenterTileTexture(maxAnisotropy));
+}
+
+function drawDatacenterTileTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
@@ -475,7 +512,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     renderer.setPixelRatio(isHeadless ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isHeadless;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap a été retiré de three.js
 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -716,13 +753,14 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     };
     window.addEventListener('resize', handleResize);
 
-    const clock = new THREE.Clock();
+    const clock = new THREE.Timer(); // THREE.Clock est déprécié
     let animFrameId = 0;
 
     const animate = () => {
       animFrameId = requestAnimationFrame(animate);
+      clock.update();
       const delta = Math.min(clock.getDelta(), 0.1);
-      const elapsed = clock.getElapsedTime();
+      const elapsed = clock.getElapsed();
 
       // Process smooth keyboard movement (ZQSD / WASD / Arrows)
       const keys = pressedKeysRef.current;
@@ -863,7 +901,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
           // par material.dispose() : sans cela, chaque reconstruction fuit de la mémoire GPU.
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           mats.forEach((m) => {
-            (m as THREE.MeshStandardMaterial).map?.dispose();
+            const map = (m as THREE.MeshStandardMaterial).map;
+            if (map && !map.userData.cached) map.dispose(); // les textures en cache sont réutilisées
             m.dispose();
           });
         }
