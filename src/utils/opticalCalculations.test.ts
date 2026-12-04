@@ -79,6 +79,20 @@ describe('salles traversées par un parcours (bandeau du circuit)', () => {
     expect(roomsOf('xc-uplink-pe-swag')).toEqual(['room-operator']);
   });
 
+  test('le mono-fibre a son propre trajet côté client : rocade 12FO n°2 aérienne vers la Baie Client #02', () => {
+    const fibersOf = (xcId: string) =>
+      (site.crossConnects.find((c) => c.id === xcId)?.fiberIds ?? []).map((id) => site.fibers.find((f) => f.id === id));
+    const mono = fibersOf('xc-circuit-02');
+    const bi = fibersOf('xc-circuit-01');
+    const monoTrunk = mono.find((f) => f?.kind === 'trunk_cable' && f.trunkCapacity === '12FO');
+    const biTrunk = bi.find((f) => f?.kind === 'trunk_cable' && f.trunkCapacity === '12FO');
+    expect(monoTrunk?.pathwayIds).toEqual(['path-main-spine', 'path-cl-branch']);
+    expect(biTrunk?.pathwayIds).toEqual(['uf-spine', 'uf-cl-branch']);
+    const lastEq = site.equipments.find((e) => e.id === mono.at(-1)?.targetEquipmentId);
+    expect(lastEq?.rackId).toBe('rack-client-02');
+    expect(roomsOf('xc-circuit-02')).toEqual(['room-operator', 'room-mmr', 'room-client']);
+  });
+
   test('un parcours vide ne traverse aucune salle', () => {
     expect(roomsAlongRoute([])).toEqual([]);
   });
