@@ -24,10 +24,7 @@ import {
   buildRoomCalepinageMatrix,
   isRackFlipped,
 } from '../utils/calepinageUtils';
-import {
-  downloadSvgEngineeringDiagram,
-  downloadPdfEngineeringReport,
-} from '../utils/exportDocumentation';
+import { EXPORT_UNAVAILABLE_MESSAGE, exportPdfReport, exportSvgDiagram } from '../utils/exportOnDemand';
 
 export type PlanModalTab = 'logical_physical' | 'calepinage_grid' | 'rack_elevation';
 
@@ -154,14 +151,14 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
             </div>
 
             <button
-              onClick={() => downloadSvgEngineeringDiagram(site, budget)}
+              onClick={() => exportSvgDiagram(site, budget).catch(() => window.alert(EXPORT_UNAVAILABLE_MESSAGE))}
               className="px-3 py-1.5 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <FileCode2 className="w-3.5 h-3.5 text-sky-400" />
               SVG
             </button>
             <button
-              onClick={() => downloadPdfEngineeringReport(site, budget)}
+              onClick={() => exportPdfReport(site, budget).catch(() => window.alert(EXPORT_UNAVAILABLE_MESSAGE))}
               className="px-3 py-1.5 text-xs font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <FileDown className="w-3.5 h-3.5" />

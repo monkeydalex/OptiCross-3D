@@ -1,6 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { prefetchExportTools } from './utils/exportOnDemand';
 
 createRoot(document.getElementById('root')!).render(<App />);
 
@@ -11,5 +12,6 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     navigator.serviceWorker
       .register(`${import.meta.env.BASE_URL}sw.js`)
       .catch((err) => console.error('Service worker non enregistré :', err));
+    prefetchExportTools();
   });
 }

@@ -68,10 +68,7 @@ import {
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { createHistory, recordChange, redo, undo } from './utils/history';
 import { formatBuildDate } from './utils/appVersion';
-import {
-  downloadPdfEngineeringReport,
-  downloadSvgEngineeringDiagram,
-} from './utils/exportDocumentation';
+import { EXPORT_UNAVAILABLE_MESSAGE, exportPdfReport, exportSvgDiagram } from './utils/exportOnDemand';
 
 type ActiveOverlay = 'none' | 'plan_2d' | 'patching' | 'library' | 'editor' | 'export_menu';
 
@@ -800,7 +797,9 @@ export default function App() {
             <div className="absolute right-0 top-11 w-64 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-2 z-50 space-y-1">
               <button
                 onClick={() => {
-                  downloadPdfEngineeringReport(site, activeOpticalBudget);
+                  exportPdfReport(site, activeOpticalBudget).catch(() =>
+                    setPatchingBannerMsg({ text: EXPORT_UNAVAILABLE_MESSAGE, tone: 'warning' })
+                  );
                   setActiveOverlay('none');
                 }}
                 className="w-full text-left px-3 py-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 rounded-lg flex items-center justify-between"
@@ -810,7 +809,9 @@ export default function App() {
               </button>
               <button
                 onClick={() => {
-                  downloadSvgEngineeringDiagram(site, activeOpticalBudget);
+                  exportSvgDiagram(site, activeOpticalBudget).catch(() =>
+                    setPatchingBannerMsg({ text: EXPORT_UNAVAILABLE_MESSAGE, tone: 'warning' })
+                  );
                   setActiveOverlay('none');
                 }}
                 className="w-full text-left px-3 py-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 rounded-lg flex items-center justify-between"
