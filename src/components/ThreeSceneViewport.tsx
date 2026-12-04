@@ -1185,7 +1185,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         room.type === 'mmr'
           ? 'Meet-Me Room · accès réservé à l’hébergeur'
           : room.type === 'operator'
-          ? 'POP SFR · rocades 24FO vers la MMR'
+          ? 'POP Opérateur · rocades 24FO vers la MMR'
           : 'Espace privatif · rocades 12FO vers la MMR';
 
       const bannerTex = createLabelCanvasTexture(
@@ -1880,7 +1880,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       } else if (isTrunkCable) {
         // =====================================================================
         // CÂBLE FIBRE OPTIQUE ROCADE (6FO, 12FO, 24FO, 48FO) — INTER-SALLES
-        // Part de l'ARRIÈRE du tiroir optique (Baie SFR ou Baie Client) et va
+        // Part de l'ARRIÈRE du tiroir optique (Baie Opérateur ou Baie Client) et va
         // vers l'ARRIÈRE du tiroir en Salle MMR via le chemin de câbles haut.
         // =====================================================================
         const pStart = srcInfo.posRear.clone();
@@ -1917,7 +1917,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         curvePoints.push(pStart.clone().add(new THREE.Vector3(0, 0, 0.11 * sDir)));
 
         if (srcInfo.rackId === dstInfo.rackId) {
-          // Jarretière dans la même baie (ex: Routeur SFR -> Tiroir SFR 24FO, ou Tiroir Client 12FO -> Routeur Client)
+          // Jarretière dans la même baie (ex: Routeur opérateur -> Tiroir opérateur 24FO, ou Tiroir Client 12FO -> Routeur Client)
           const goulotteX = srcInfo.rackPos.x + srcInfo.rackWidth / 2 + 0.05;
           curvePoints.push(
             new THREE.Vector3(goulotteX, pStart.y, pStart.z + 0.13 * sDir),
@@ -2014,7 +2014,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
           dynamicRoot.add(ring);
         });
 
-        // Add a 3D floating callout label above each unique inter-room trunk span (Baie SFR 24FO & Baie Client 12FO)
+        // Add a 3D floating callout label above each unique inter-room trunk span (Baie Opérateur 24FO & Baie Client 12FO)
         const spanKey = fiber.code;
         if (!renderedTrunkBadges.has(spanKey)) {
           renderedTrunkBadges.add(spanKey);

@@ -8,7 +8,7 @@ export type TrunkCapacityFO = '6FO' | '12FO' | '24FO' | '48FO' | '72FO';
 
 export type ResponsibilityOwner =
   | 'Hébergeur Tiers (Accès Exclusif MMR)'
-  | 'Opérateur Télécom (Baie SFR)'
+  | 'Opérateur Télécom'
   | 'Client Final (Baie Client)';
 
 export type ConnectorType = 'LC/APC' | 'LC/UPC' | 'SC/APC' | 'SC/UPC';
@@ -29,7 +29,7 @@ export type RackFootprintMm = '600 × 600 mm (1 Dalle entière 60×60 cm — San
 export interface RackCalepinage {
   rowLabel: string;          // ex: "Rangée Nord (Ligne 02)"
   positionInRow: string;     // ex: "Pos 03 (Dalle C)"
-  zoneLabel: string;         // ex: "Îlot POP Opérateur SFR"
+  zoneLabel: string;         // ex: "Îlot POP Opérateur"
   tileColumn: string;        // ex: "C" (Axe X Dalle 60x60cm : A à F)
   tileRow: number;           // ex: 2 (Axe Z Dalle 60x60cm : 01 à 06)
   tileRangeLabel: string;    // ex: "Dalle C-02 (60×60 cm)" -> 1 Baie = 1 Dalle unique !
@@ -75,7 +75,7 @@ export interface Equipment {
   model: string;
   uPosition: number; // 1 to 42
   uHeight: number;   // 1U, 2U, 4U
-  trunkCapacity?: TrunkCapacityFO; // e.g., 24FO for SFR ODF, 12FO for Client ODF
+  trunkCapacity?: TrunkCapacityFO; // e.g., 24FO for operator ODF, 12FO for Client ODF
   colorHex: string;
   ports: Port[];
   customAttributes: CustomAttribute[];

@@ -56,7 +56,7 @@ describe('calepinage 60×60 cm', () => {
   });
 
   test('déplacer une baie met à jour sa position et sa fiche de calepinage', () => {
-    const rack = site.racks.find((r) => r.id === 'rack-sfr-01');
+    const rack = site.racks.find((r) => r.id === 'rack-op-01');
     if (!room || !rack) throw new Error('Données de référence introuvables');
     const moved = relocateRackToTile(rack, room, 'E', 3);
     expect(moved.position3D).toEqual(tileToWorldPosition(room, 'E', 3));

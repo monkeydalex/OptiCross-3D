@@ -6,10 +6,10 @@ import { createHistory, recordChange, redo, undo } from './history';
 const site = syncSitePortStatuses(INITIAL_TELECOM_SITE);
 
 describe('suppression d’un équipement', () => {
-  const after = syncSitePortStatuses(removeEquipment(site, 'eq-sfr-swag'));
+  const after = syncSitePortStatuses(removeEquipment(site, 'eq-op-swag'));
 
   test('l’équipement et ses fibres disparaissent', () => {
-    expect(after.equipments.some((e) => e.id === 'eq-sfr-swag')).toBe(false);
+    expect(after.equipments.some((e) => e.id === 'eq-op-swag')).toBe(false);
     for (const id of ['fib-xc1-hop1', 'fib-xc2-hop1', 'fib-pe-swag-uplink']) {
       expect(after.fibers.some((f) => f.id === id)).toBe(false);
     }
@@ -24,8 +24,8 @@ describe('suppression d’un équipement', () => {
   });
 
   test('le port d’en face est libéré (face avant du tiroir, la rocade reste derrière)', () => {
-    const tiroir = after.equipments.find((e) => e.id === 'eq-sfr-tiroir-24fo');
-    const p01 = tiroir?.ports.find((p) => p.id === 'TIROIR-SFR-24FO-P01');
+    const tiroir = after.equipments.find((e) => e.id === 'eq-op-tiroir-24fo');
+    const p01 = tiroir?.ports.find((p) => p.id === 'TIROIR-OP-24FO-P01');
     expect(p01?.connectedFiberId).toBeUndefined();
     expect(p01?.rearConnectedFiberId).toBe('fib-xc1-hop2');
   });
@@ -35,16 +35,16 @@ describe('suppression d’une baie', () => {
   test('la baie, ses équipements et leurs fibres disparaissent', () => {
     const after = removeRack(site, 'rack-op-02');
     expect(after.racks.some((r) => r.id === 'rack-op-02')).toBe(false);
-    expect(after.equipments.some((e) => e.id === 'eq-sfr-router')).toBe(false);
+    expect(after.equipments.some((e) => e.id === 'eq-op-router')).toBe(false);
     expect(after.fibers.some((f) => f.id === 'fib-pe-swag-uplink')).toBe(false);
   });
 
   test('le message de confirmation annonce ce qui sera supprimé', () => {
-    expect(describeRemoval(site, { kind: 'rack', id: 'rack-sfr-01' })).toEqual({
+    expect(describeRemoval(site, { kind: 'rack', id: 'rack-op-01' })).toEqual({
       equipments: 3,
       fibers: 5, // SWAG + tiroirs 24FO n°1 et n°2 : 2 jarretières, 2 rocades, 1 uplink
     });
-    expect(describeRemoval(site, { kind: 'equipment', id: 'eq-sfr-swag' })).toEqual({
+    expect(describeRemoval(site, { kind: 'equipment', id: 'eq-op-swag' })).toEqual({
       equipments: 1,
       fibers: 3,
     });

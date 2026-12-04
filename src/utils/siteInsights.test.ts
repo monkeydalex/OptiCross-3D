@@ -35,16 +35,16 @@ describe('rocades', () => {
     expect(trunks.map((t) => [t.code, t.capacity])).toEqual([
       ['CABLE-12FO-CLI-MMR', 12],
       ['CABLE-12FO-CLI2-MMR', 12],
-      ['CABLE-24FO-SFR-MMR', 24],
-      ['CABLE-24FO-SFR2-MMR', 24],
+      ['CABLE-24FO-OP-MMR', 24],
+      ['CABLE-24FO-OP2-MMR', 24],
     ]);
   });
 
   test('le bi-fibre occupe les brins 1 et 2, le mono-fibre le brin 1 seulement', () => {
-    const bi = byCode('CABLE-24FO-SFR-MMR');
+    const bi = byCode('CABLE-24FO-OP-MMR');
     expect(bi.strands.filter((s) => s.used).map((s) => s.number)).toEqual([1, 2]);
     expect(bi.strands[0].circuitReference).toBe('XC-BIFIBRE-001');
-    const mono = byCode('CABLE-24FO-SFR2-MMR');
+    const mono = byCode('CABLE-24FO-OP2-MMR');
     expect(mono.usedCount).toBe(1);
     expect(mono.underfloor).toBe(true);
     expect(bi.underfloor).toBe(false);
@@ -91,7 +91,7 @@ describe('occupation et alertes', () => {
 
 describe('recherche globale', () => {
   test('un code exact arrive en tête', () => {
-    expect(searchSite(site, 'CABLE-24FO-SFR-MMR')[0]?.entity).toEqual({ kind: 'fiber', id: 'fib-xc1-hop2' });
+    expect(searchSite(site, 'CABLE-24FO-OP-MMR')[0]?.entity).toEqual({ kind: 'fiber', id: 'fib-xc1-hop2' });
   });
 
   test('sans accents ni casse : « salle operateur » trouve la salle', () => {

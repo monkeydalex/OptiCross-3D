@@ -53,7 +53,7 @@ function routeBetween(
 
 describe('enchaînement des chemins de câbles', () => {
   test('rocade opérateur → MMR : branche opérateur puis chemin principal', () => {
-    const { chain } = routeBetween('rack-sfr-01', 'rear', 'rack-mmr-op', 'rear', [
+    const { chain } = routeBetween('rack-op-01', 'rear', 'rack-mmr-op', 'rear', [
       'path-main-spine',
       'path-op-branch',
     ]);
@@ -61,7 +61,7 @@ describe('enchaînement des chemins de câbles', () => {
   });
 
   test('aucun enchaînement si les chemins ne se touchent pas', () => {
-    const from = rackExitPoint(rack('rack-sfr-01'), 'rear');
+    const from = rackExitPoint(rack('rack-op-01'), 'rear');
     const to = rackExitPoint(rack('rack-client-01'), 'rear');
     expect(findPathwayChain([pathway('path-op-branch'), pathway('path-cl-branch')], from, to)).toBeNull();
   });
@@ -69,7 +69,7 @@ describe('enchaînement des chemins de câbles', () => {
 
 describe('les câbles restent dans les chemins', () => {
   test('rocade 24FO : tout le trajet horizontal est dans les chemins', () => {
-    const { route } = routeBetween('rack-sfr-01', 'rear', 'rack-mmr-op', 'rear', [
+    const { route } = routeBetween('rack-op-01', 'rear', 'rack-mmr-op', 'rear', [
       'path-op-branch',
       'path-main-spine',
     ]);
@@ -128,14 +128,14 @@ describe('longueur de câble d’après le trajet réel', () => {
   };
 
   test('une jarretière dans la même baie mesure quelques mètres au plus', () => {
-    const len = estimateCableLength(site.pathways, eq('eq-sfr-swag'), eq('eq-sfr-tiroir-24fo'), 'patch_cord', []);
+    const len = estimateCableLength(site.pathways, eq('eq-op-swag'), eq('eq-op-tiroir-24fo'), 'patch_cord', []);
     expect(len).toBeGreaterThan(0.5);
     expect(len).toBeLessThanOrEqual(3);
   });
 
   test('une rocade suit les chemins : plus longue que la distance à vol d’oiseau', () => {
-    const a = eq('eq-sfr-tiroir-24fo');
-    const b = eq('eq-mmr-tiroir-sfr-24fo');
+    const a = eq('eq-op-tiroir-24fo');
+    const b = eq('eq-mmr-tiroir-op-24fo');
     const len = estimateCableLength(site.pathways, a, b, 'trunk_cable', ['path-op-branch', 'path-main-spine']);
     const direct = Math.hypot(a.rack.position3D[0] - b.rack.position3D[0], a.rack.position3D[2] - b.rack.position3D[2]);
     expect(len).toBeGreaterThan(direct + 3);
@@ -144,8 +144,8 @@ describe('longueur de câble d’après le trajet réel', () => {
   });
 
   test('plus les baies sont éloignées, plus le câble est long', () => {
-    const near = estimateCableLength(site.pathways, eq('eq-sfr-tiroir-24fo'), eq('eq-mmr-tiroir-sfr-24fo'), 'trunk_cable', ['path-op-branch', 'path-main-spine']);
-    const far = estimateCableLength(site.pathways, eq('eq-sfr-tiroir-24fo'), eq('eq-mmr-tiroir-cli-12fo'), 'trunk_cable', ['path-op-branch', 'path-main-spine']);
+    const near = estimateCableLength(site.pathways, eq('eq-op-tiroir-24fo'), eq('eq-mmr-tiroir-op-24fo'), 'trunk_cable', ['path-op-branch', 'path-main-spine']);
+    const far = estimateCableLength(site.pathways, eq('eq-op-tiroir-24fo'), eq('eq-mmr-tiroir-cli-12fo'), 'trunk_cable', ['path-op-branch', 'path-main-spine']);
     expect(far).toBeGreaterThan(near);
   });
 

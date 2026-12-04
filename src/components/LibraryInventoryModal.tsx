@@ -305,7 +305,7 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                   </label>
                   <input
                     type="text"
-                    placeholder="Ex: Tiroir 24FO SFR Extension"
+                    placeholder="Ex: Tiroir 24FO Opérateur Extension"
                     value={customEqName}
                     onChange={(e) => setCustomEqName(e.target.value)}
                     className="w-full px-3 py-2 text-xs bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
@@ -318,7 +318,7 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                   </label>
                   <input
                     type="text"
-                    placeholder="Ex: TIROIR-SFR-02"
+                    placeholder="Ex: TIROIR-OP-02"
                     value={customEqCode}
                     onChange={(e) => setCustomEqCode(e.target.value)}
                     className="w-full px-3 py-2 text-xs font-mono bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
@@ -640,7 +640,7 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="Ex: Baie Opérateur Extension SFR #02"
+                    placeholder="Ex: Baie Opérateur Extension #02"
                     value={newRackName}
                     onChange={(e) => setNewRackName(e.target.value)}
                     className="w-full px-3 py-2 text-xs bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
@@ -651,7 +651,7 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                   <label className="block text-xs text-slate-300 mb-1">Code Baie</label>
                   <input
                     type="text"
-                    placeholder="Ex: BAIE-SFR-02"
+                    placeholder="Ex: BAIE-OP-03"
                     value={newRackCode}
                     onChange={(e) => setNewRackCode(e.target.value)}
                     className="w-full px-3 py-2 text-xs font-mono bg-slate-900 border border-slate-700 rounded-lg text-slate-100"

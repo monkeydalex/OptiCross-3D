@@ -14,14 +14,14 @@ const rocade = site.fibers.find((f) => f.id === 'fib-xc1-hop2');
 
 describe('documents terrain', () => {
   test("une extrémité se lit baie / équipement / port", () => {
-    expect(describeFiberEnd(site, 'eq-sfr-tiroir-24fo', 'TIROIR-SFR-24FO-P01')).toBe('BAIE-SFR / TIROIR-SFR-24FO / Port 01');
+    expect(describeFiberEnd(site, 'eq-op-tiroir-24fo', 'TIROIR-OP-24FO-P01')).toBe('BAIE-OP-01 / TIROIR-OP-24FO / Port 01');
   });
 
   test('le QR code d’une rocade porte son code et ses deux extrémités', () => {
     if (!rocade) throw new Error('Rocade introuvable');
     const payload = cableLabelPayload(site, rocade);
-    expect(payload).toContain('Rocade CABLE-24FO-SFR-MMR');
-    expect(payload).toContain('A: BAIE-SFR / TIROIR-SFR-24FO / Port 01');
+    expect(payload).toContain('Rocade CABLE-24FO-OP-MMR');
+    expect(payload).toContain('A: BAIE-OP-01 / TIROIR-OP-24FO / Port 01');
     expect(payload).toContain('45 m · 24FO');
   });
 

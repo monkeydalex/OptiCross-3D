@@ -559,7 +559,7 @@ export const Interactive2DPlanModal: React.FC<Interactive2DPlanModalProps> = ({
                         paintOrder="stroke"
                         className="pointer-events-none"
                       >
-                        {rm.code} — {rm.type === 'mmr' ? 'Zone Hébergeur Tiers' : rm.type === 'operator' ? 'POP SFR (Rocade 24FO)' : 'Espace Client (Rocade 12FO)'}
+                        {rm.code} — {rm.type === 'mmr' ? 'Zone Hébergeur Tiers' : rm.type === 'operator' ? 'POP Opérateur (Rocade 24FO)' : 'Espace Client (Rocade 12FO)'}
                       </text>
                     ))}
 

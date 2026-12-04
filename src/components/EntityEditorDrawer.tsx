@@ -1305,7 +1305,7 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
                 >
                   <option value="6FO">Câble 6FO OS2</option>
                   <option value="12FO">Câble 12FO OS2 (Baie Client → MMR)</option>
-                  <option value="24FO">Câble 24FO OS2 (Baie SFR → MMR)</option>
+                  <option value="24FO">Câble 24FO OS2 (Baie Opérateur → MMR)</option>
                   <option value="48FO">Câble 48FO OS2</option>
                 </select>
               </div>

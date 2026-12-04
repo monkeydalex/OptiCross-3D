@@ -68,7 +68,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
   const [trunkCapacity, setTrunkCapacity] = useState<TrunkCapacityFO>('24FO');
 
   const [sourceEqId, setSourceEqId] = useState<string>(
-    patchingDraftSource?.equipmentId || 'eq-mmr-tiroir-sfr-24fo'
+    patchingDraftSource?.equipmentId || 'eq-mmr-tiroir-op-24fo'
   );
   const [sourcePortId, setSourcePortId] = useState<string>(
     patchingDraftSource?.portId || ''
@@ -107,18 +107,18 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
   ) => {
     setCableKind(kind);
     if (kind === 'cross_connect_jumper') {
-      setSourceEqId('eq-mmr-tiroir-sfr-24fo');
+      setSourceEqId('eq-mmr-tiroir-op-24fo');
       setTargetEqId('eq-mmr-tiroir-cli-12fo');
       setLengthOverride(null);
       setSpliceCount(0);
     } else if (kind === 'patch_cord') {
-      setSourceEqId('eq-sfr-swag');
-      setTargetEqId('eq-sfr-tiroir-24fo');
+      setSourceEqId('eq-op-swag');
+      setTargetEqId('eq-op-tiroir-24fo');
       setLengthOverride(null);
       setSpliceCount(0);
     } else {
-      setSourceEqId('eq-sfr-tiroir-24fo');
-      setTargetEqId('eq-mmr-tiroir-sfr-24fo');
+      setSourceEqId('eq-op-tiroir-24fo');
+      setTargetEqId('eq-mmr-tiroir-op-24fo');
       setTrunkCapacity('24FO');
       setLengthOverride(null);
       setSpliceCount(2);
@@ -261,11 +261,11 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
       jacketHex = trunkJacketHex(sourceRoom?.type, targetRoom?.type);
       responsibility = 'Hébergeur Tiers (Accès Exclusif MMR)';
     } else {
-      codePrefix = sourceRoom?.type === 'operator' ? 'JAR-SFR' : 'JAR-CLI';
+      codePrefix = sourceRoom?.type === 'operator' ? 'JAR-OP' : 'JAR-CLI';
       jacketHex = '#facc15';
       responsibility =
         sourceRoom?.type === 'operator'
-          ? 'Opérateur Télécom (Baie SFR)'
+          ? 'Opérateur Télécom'
           : 'Client Final (Baie Client)';
     }
 
@@ -337,7 +337,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
       orderNumber: newXcOrderNum,
       polarity: newXcPolarity,
       clientName: 'Salle Client — Baie Client (Câble 12FO)',
-      operatorName: 'Salle Opérateur — Baie SFR (Câble 24FO)',
+      operatorName: 'Salle Opérateur — Baie Opérateur (Câble 24FO)',
       serviceType: newXcPolarity.includes('Mono')
         ? '10GBASE-BX BiDi Mono-Fibre Simplex OS2 (1270/1330 nm)'
         : '100GBASE-LR4 Bi-Fibre Duplex OS2 (1310 nm)',
@@ -500,7 +500,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Relie en face avant la Baie MMR Opérateur (24FO SFR) et la Baie MMR Client (12FO Client).
+                  Relie en face avant la Baie MMR Opérateur (24FO Opérateur) et la Baie MMR Client (12FO Client).
                 </p>
               </button>
 
@@ -544,7 +544,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Câble structuré inter-salles raccordé à l&apos;arrière des tiroirs (Baie SFR → MMR ou Baie Client → MMR).
+                  Câble structuré inter-salles raccordé à l&apos;arrière des tiroirs (Baie Opérateur → MMR ou Baie Client → MMR).
                 </p>
               </button>
             </div>
@@ -598,7 +598,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                 >
                   <option value="6FO">Câble 6FO OS2</option>
                   <option value="12FO">Câble 12FO OS2 (Standard Client)</option>
-                  <option value="24FO">Câble 24FO OS2 (Standard Opérateur SFR)</option>
+                  <option value="24FO">Câble 24FO OS2 (Standard Opérateur)</option>
                   <option value="48FO">Câble 48FO OS2 (Haute Densité)</option>
                   <option value="72FO">Câble 72FO OS2</option>
                 </select>
@@ -988,7 +988,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
           <form onSubmit={handleCreateCrossConnectCircuit} className="space-y-2.5">
             <input
               type="text"
-              placeholder="Intitulé (ex: Cross-Connect SFR ↔ Client FinTech)"
+              placeholder="Intitulé (ex: Cross-Connect Opérateur ↔ Client FinTech)"
               value={newXcName}
               onChange={(e) => setNewXcName(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-700 rounded-lg text-slate-100"

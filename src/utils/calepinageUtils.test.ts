@@ -31,7 +31,7 @@ describe('même sens de baie en 2D et en 3D', () => {
   });
 
   test('une baie déplacée en rangée sud se tourne vers l’allée (avant au nord), et inversement', () => {
-    const versSud = relocateRackToTile(rack('rack-sfr-01'), room('room-operator'), 'E', 5);
+    const versSud = relocateRackToTile(rack('rack-op-01'), room('room-operator'), 'E', 5);
     expect(isRackFlipped(versSud)).toBe(true);
     expect(facesNorth(versSud.calepinage.orientationLabel)).toBe(true);
 
@@ -41,19 +41,19 @@ describe('même sens de baie en 2D et en 3D', () => {
   });
 
   test('inverser une baie garde la fiche et la rotation d’accord', () => {
-    const flipped = flipRackFrontRearOrientation(rack('rack-sfr-01'));
+    const flipped = flipRackFrontRearOrientation(rack('rack-op-01'));
     expect(isRackFlipped(flipped)).toBe(facesNorth(flipped.calepinage.orientationLabel));
   });
 });
 
 describe('une dalle ne porte qu’une baie', () => {
-  test('la dalle C-02 de la salle opérateur est occupée par la baie SFR', () => {
-    expect(findTileOccupant(site, 'room-operator', 'C', 2)?.id).toBe('rack-sfr-01');
+  test('la dalle C-02 de la salle opérateur est occupée par la baie opérateur', () => {
+    expect(findTileOccupant(site, 'room-operator', 'C', 2)?.id).toBe('rack-op-01');
   });
 
   test('une dalle libre, ou occupée par la baie qu’on déplace, est disponible', () => {
     expect(findTileOccupant(site, 'room-operator', 'E', 2)).toBeNull();
-    expect(findTileOccupant(site, 'room-operator', 'C', 2, 'rack-sfr-01')).toBeNull();
+    expect(findTileOccupant(site, 'room-operator', 'C', 2, 'rack-op-01')).toBeNull();
   });
 
   test('la même dalle dans une autre salle est indépendante', () => {

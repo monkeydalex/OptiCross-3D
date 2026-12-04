@@ -103,7 +103,7 @@ interface TourStep {
 const TOUR_STEPS: TourStep[] = [
   { preset: 'site_overview', title: 'Le site', text: 'Trois salles : la salle opérateur, la salle MMR de l’hébergeur et la salle client, reliées par des rocades.' },
   { preset: 'room_operator', title: 'Salle opérateur', text: 'L’opérateur y installe ses équipements actifs et ses tiroirs optiques de départ.' },
-  { rackId: 'rack-sfr-01', title: 'Une baie opérateur', text: 'Les tiroirs reçoivent la rocade à l’arrière et les jarretières à l’avant ; les obturateurs ferment les U libres.' },
+  { rackId: 'rack-op-01', title: 'Une baie opérateur', text: 'Les tiroirs reçoivent la rocade à l’arrière et les jarretières à l’avant ; les obturateurs ferment les U libres.' },
   { preset: 'room_mmr', title: 'Salle MMR', text: 'Point de rencontre neutre, réservé à l’hébergeur : chaque côté y arrive par sa propre rocade.' },
   { preset: 'mmr_closeup', title: 'Le cross-connect', text: 'Une jarretière relie la baie opérateur à la baie client : c’est le brassage commandé par le client.' },
   { preset: 'room_client', title: 'Salle client', text: 'Le circuit se termine sur l’équipement du client, ici un switch.' },
@@ -530,7 +530,7 @@ export default function App() {
         kind === 'trunk_cable' || isMmr
           ? 'Hébergeur Tiers (Accès Exclusif MMR)'
           : srcRoom?.type === 'operator'
-          ? 'Opérateur Télécom (Baie SFR)'
+          ? 'Opérateur Télécom'
           : 'Client Final (Baie Client)',
       connectorA: srcPort.connector,
       connectorB: dstPort.connector,
@@ -1440,7 +1440,7 @@ export default function App() {
                 <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 overflow-x-auto max-w-full">
                   {[
                     { id: 'site_overview', label: 'Vue Globale Site' },
-                    { id: 'room_operator', label: 'Salle Opérateur (Baie SFR)' },
+                    { id: 'room_operator', label: 'Salle Opérateur' },
                     { id: 'room_mmr', label: 'Salle MMR (Hébergeur)' },
                     { id: 'mmr_closeup', label: 'Zoom Cross-Connect MMR' },
                     { id: 'room_client', label: 'Salle Client (Baie Client)' },

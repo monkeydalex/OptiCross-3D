@@ -211,7 +211,7 @@ export function generateTechnicalSvgDocument(
   <text x="50" y="72" fill="#94a3b8" font-family="IBM Plex Mono, monospace" font-size="10.5">Salle MMR : Accès Exclusif Hébergeur Tiers · Liaison : ${escapeXml(budget.title)}</text>
   <text x="${width - 50}" y="60" text-anchor="end" fill="#f59e0b" font-family="IBM Plex Mono, monospace" font-size="12" font-weight="600">DATE: ${escapeXml(dateStr)}</text>
 
-  <text x="50" y="106" fill="#e2e8f0" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700">01. PLAN PHYSIQUE 2D — BAIE SFR (CÂBLE 24FO) ↔ SALLE MMR (CROSS-CONNECT) ↔ BAIE CLIENT (CÂBLE 12FO)</text>
+  <text x="50" y="106" fill="#e2e8f0" font-family="Plus Jakarta Sans, sans-serif" font-size="13" font-weight="700">01. PLAN PHYSIQUE 2D — BAIE OPÉRATEUR (CÂBLE 24FO) ↔ SALLE MMR (CROSS-CONNECT) ↔ BAIE CLIENT (CÂBLE 12FO)</text>
   ${pathwaysSvg}
   ${roomsSvg}
   ${fibersPhysicalSvg}
@@ -253,7 +253,7 @@ export function generateTechnicalSvgDocument(
   <text x="1335" y="848" text-anchor="end" fill="#10b981" font-family="IBM Plex Mono, monospace" font-size="11" font-weight="600">+${budget.opticalMarginDb.toFixed(2)} dB</text>
 
   <line x1="985" y1="868" x2="1350" y2="868" stroke="#334155" stroke-width="1" />
-  <text x="1000" y="890" fill="#cbd5e1" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600">ROCADE SFR : Câble 24FO · ROCADE CLIENT : Câble 12FO</text>
+  <text x="1000" y="890" fill="#cbd5e1" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600">ROCADE OPÉRATEUR : Câble 24FO · ROCADE CLIENT : Câble 12FO</text>
   <text x="1000" y="908" fill="#94a3b8" font-family="IBM Plex Mono, monospace" font-size="9">SALLE MMR : Déploiement exclusif Hébergeur Tiers</text>
   <text x="1000" y="924" fill="#64748b" font-family="IBM Plex Mono, monospace" font-size="9">DOCUMENT GÉNÉRÉ PAR OPTICROSS 3D CAO</text>
 </svg>`;
