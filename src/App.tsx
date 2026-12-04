@@ -18,6 +18,12 @@ import {
   CircleHelp,
   Sparkles,
   Sun,
+  Search,
+  Tag,
+  ClipboardList,
+  Play,
+  ChevronLeft,
+  ChevronRight,
   Grid3X3,
   Unplug,
   CheckCircle2,
@@ -61,6 +67,8 @@ import { PatchingSimulatorDrawer } from './components/PatchingSimulatorDrawer';
 import { LibraryInventoryModal } from './components/LibraryInventoryModal';
 import { EntityEditorDrawer } from './components/EntityEditorDrawer';
 import { HelpModal } from './components/HelpModal';
+import { SiteDashboardModal } from './components/SiteDashboardModal';
+import { GlobalSearch } from './components/GlobalSearch';
 import { trunkJacketHex } from './utils/fiberColors';
 import { isPortFaceFree } from './utils/portFaces';
 import { estimateCableLength, suggestPathwayIds } from './utils/cableRouting';
@@ -74,9 +82,34 @@ import {
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { createHistory, recordChange, redo, undo } from './utils/history';
 import { formatBuildDate } from './utils/appVersion';
-import { EXPORT_UNAVAILABLE_MESSAGE, exportPdfReport, exportSvgDiagram } from './utils/exportOnDemand';
+import {
+  EXPORT_UNAVAILABLE_MESSAGE,
+  exportCableLabels,
+  exportPatchingSheet,
+  exportPdfReport,
+  exportSvgDiagram,
+} from './utils/exportOnDemand';
 
-type ActiveOverlay = 'none' | 'plan_2d' | 'patching' | 'library' | 'editor' | 'export_menu' | 'help';
+type ActiveOverlay = 'none' | 'plan_2d' | 'patching' | 'library' | 'editor' | 'export_menu' | 'help' | 'dashboard';
+
+// Visite guidée : la caméra enchaîne les étapes, une légende explique chacune
+interface TourStep {
+  title: string;
+  text: string;
+  preset?: CameraPreset;
+  rackId?: string;
+  trunks?: boolean;
+}
+const TOUR_STEPS: TourStep[] = [
+  { preset: 'site_overview', title: 'Le site', text: 'Trois salles : la salle opérateur, la salle MMR de l’hébergeur et la salle client, reliées par des rocades.' },
+  { preset: 'room_operator', title: 'Salle opérateur', text: 'L’opérateur y installe ses équipements actifs et ses tiroirs optiques de départ.' },
+  { rackId: 'rack-sfr-01', title: 'Une baie opérateur', text: 'Les tiroirs reçoivent la rocade à l’arrière et les jarretières à l’avant ; les obturateurs ferment les U libres.' },
+  { preset: 'room_mmr', title: 'Salle MMR', text: 'Point de rencontre neutre, réservé à l’hébergeur : chaque côté y arrive par sa propre rocade.' },
+  { preset: 'mmr_closeup', title: 'Le cross-connect', text: 'Une jarretière relie la baie opérateur à la baie client : c’est le brassage commandé par le client.' },
+  { preset: 'room_client', title: 'Salle client', text: 'Le circuit se termine sur l’équipement du client, ici un switch.' },
+  { preset: 'site_overview', trunks: true, title: 'Les rocades', text: 'Câbles multi-fibres entre salles, en aérien ou sous le faux plancher. Le tableau de bord suit leurs brins.' },
+];
+const TOUR_STEP_MS = 6500;
 
 // L'aide s'ouvre d'elle-même à la toute première visite seulement
 const HELP_SEEN_KEY = 'opticross3d.helpSeen';
@@ -248,9 +281,22 @@ export default function App() {
   } | null>(null);
   const [rackFocusRequest, setRackFocusRequest] =
     useState<RackFocusRequest | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [tourStep, setTourStep] = useState<number | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Ctrl+K : recherche globale, même depuis un champ de saisie
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(true);
+        return;
+      }
+      if (searchOpen) return; // la palette gère elle-même ses touches
+      if (e.key === 'Escape' && tourStep !== null) {
+        stopTour();
+        return;
+      }
       // Échap : ferme la fenêtre ouverte, sinon abandonne le brassage en cours, sinon la fiche du port
       if (e.key === 'Escape') {
         if (activeOverlay !== 'none') setActiveOverlay('none');
@@ -289,6 +335,8 @@ export default function App() {
         setActiveOverlay('help');
       } else if (key === 'r') {
         setHighlightTrunks((prev) => !prev);
+      } else if (key === 'b') {
+        setActiveOverlay(activeOverlay === 'dashboard' ? 'none' : 'dashboard');
       } else if (key === 'l') {
         setPanels((prev) => ({ ...prev, legend: !prev.legend }));
       }
@@ -772,12 +820,53 @@ export default function App() {
     setRackFocusRequest({ rackId, side, timestamp: Date.now() });
   };
 
+  // Depuis la recherche ou le tableau de bord : sélectionne l'élément, ouvre sa fiche
+  // et amène la caméra dessus (la baie qui le contient pour un équipement ou un port)
+  const goToEntity = (entity: SelectedEntityRef) => {
+    setActiveOverlay('editor');
+    if (entity.kind === 'cross_connect') {
+      setCustomTracedFiberIds(null);
+      setSelectedCrossConnectId(entity.id);
+      setSelectedEntity(entity);
+      setCameraPreset('site_overview');
+      return;
+    }
+    handleSelectEntity(entity);
+    const equipmentId = entity.kind === 'equipment' ? entity.id : entity.kind === 'port' ? entity.equipmentId : undefined;
+    const rackId = site.equipments.find((eq) => eq.id === equipmentId)?.rackId;
+    if (rackId) handleFocusRack3D(rackId, 'front');
+    else if (entity.kind === 'fiber' || entity.kind === 'pathway') setCameraPreset('site_overview');
+  };
+
+  // Visite guidée : chaque étape cadre la caméra puis passe à la suivante après un délai
+  useEffect(() => {
+    if (tourStep === null) return;
+    const step = TOUR_STEPS[tourStep];
+    if (step.rackId && site.racks.some((r) => r.id === step.rackId)) handleFocusRack3D(step.rackId, 'front');
+    else setCameraPreset(step.preset ?? 'site_overview');
+    setHighlightTrunks(Boolean(step.trunks));
+    const timer = window.setTimeout(() => {
+      if (tourStep + 1 < TOUR_STEPS.length) setTourStep(tourStep + 1);
+      else stopTour();
+    }, TOUR_STEP_MS);
+    return () => window.clearTimeout(timer);
+  }, [tourStep]);
+  const startTour = () => {
+    setActiveOverlay('none');
+    setTourStep(0);
+  };
+  const stopTour = () => {
+    setTourStep(null);
+    setHighlightTrunks(false);
+  };
+
   const navItems: { overlay: ActiveOverlay; href: string; label: string }[] = [
-    { overlay: 'none', href: '#vue-3d', label: 'Vue 3D Spatiale' },
-    { overlay: 'plan_2d', href: '#plan-2d', label: 'Plan 2D & Calepinage' },
-    { overlay: 'patching', href: '#brassage', label: 'Brassage & Câblage' },
-    { overlay: 'library', href: '#bibliotheque', label: 'Bibliothèque & Stocks' },
-    { overlay: 'editor', href: '#editeur', label: 'Éditeur & Attributs' },
+    { overlay: 'none', href: '#vue-3d', label: 'Vue 3D' },
+    { overlay: 'plan_2d', href: '#plan-2d', label: 'Plan 2D' },
+    { overlay: 'patching', href: '#brassage', label: 'Brassage' },
+    { overlay: 'library', href: '#bibliotheque', label: 'Bibliothèque' },
+    { overlay: 'dashboard', href: '#tableau-de-bord', label: 'Tableau de bord' },
+    { overlay: 'editor', href: '#editeur', label: 'Éditeur' },
   ];
   const navLinks = navItems.map((item) => (
     <a
@@ -820,12 +909,20 @@ export default function App() {
         </a>
 
         {/* Zone 2: 5 concise single-line text navigation links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-300">
+        <nav className="hidden lg:flex items-center gap-4 xl:gap-6 text-sm font-medium text-slate-300">
           {navLinks}
         </nav>
 
         {/* Zone 3: 1 primary action */}
         <div className="relative flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={() => setSearchOpen(true)}
+            title="Rechercher un port, un câble, une baie, un circuit (Ctrl+K)"
+            aria-label="Rechercher"
+            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+          >
+            <Search className="w-4 h-4" />
+          </button>
           <button
             onClick={() => setActiveOverlay(activeOverlay === 'help' ? 'none' : 'help')}
             title="Aide : à quoi sert l'application, glossaire, raccourcis (touche ?)"
@@ -897,6 +994,37 @@ export default function App() {
               >
                 Prévisualiser le schéma 2D avant export →
               </button>
+
+              <div className="pt-1 mt-1 border-t border-slate-800">
+                <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Pour le terrain
+                </div>
+                <button
+                  onClick={() => {
+                    exportCableLabels(site).catch(() =>
+                      setPatchingBannerMsg({ text: EXPORT_UNAVAILABLE_MESSAGE, tone: 'warning' })
+                    );
+                    setActiveOverlay('none');
+                  }}
+                  className="w-full text-left px-3 py-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 rounded-lg flex items-center justify-between"
+                >
+                  <span>Étiquettes de câbles à QR code (.PDF)</span>
+                  <Tag className="w-4 h-4 text-amber-400" />
+                </button>
+                <button
+                  onClick={() => {
+                    exportPatchingSheet(site, activeOpticalBudget).catch(() =>
+                      setPatchingBannerMsg({ text: EXPORT_UNAVAILABLE_MESSAGE, tone: 'warning' })
+                    );
+                    setActiveOverlay('none');
+                  }}
+                  disabled={activeOpticalBudget.hops.length === 0}
+                  className="w-full text-left px-3 py-2.5 text-xs font-medium text-slate-100 hover:bg-slate-800 rounded-lg flex items-center justify-between disabled:text-slate-600 disabled:hover:bg-transparent"
+                >
+                  <span>Fiche de brassage du circuit (.PDF)</span>
+                  <ClipboardList className="w-4 h-4 text-sky-400" />
+                </button>
+              </div>
 
               <div className="pt-1 mt-1 border-t border-slate-800">
                 <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
@@ -991,8 +1119,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Navigation mobile : la barre du haut masque les liens sous 768 px */}
-      <nav className="md:hidden flex items-center gap-5 overflow-x-auto px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border-b border-slate-800 z-30 shrink-0">
+      {/* Navigation sur petit écran : la barre du haut masque les liens sous 1024 px */}
+      <nav className="lg:hidden flex items-center gap-5 overflow-x-auto px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border-b border-slate-800 z-30 shrink-0">
         {navLinks}
       </nav>
 
@@ -1507,6 +1635,15 @@ export default function App() {
                     <Maximize2 className="w-3.5 h-3.5 text-sky-400" />
                     Mode immersif (I)
                   </button>
+
+                  <button
+                    onClick={startTour}
+                    title="Visite guidée du site, pour une présentation (Échap pour arrêter)"
+                    className="px-3 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+                  >
+                    <Play className="w-3.5 h-3.5 text-emerald-400" />
+                    Visite guidée
+                  </button>
                 </div>
               </div>
             </div>
@@ -1569,6 +1706,63 @@ export default function App() {
         )}
 
         {activeOverlay === 'help' && <HelpModal onClose={() => setActiveOverlay('none')} />}
+
+        {activeOverlay === 'dashboard' && (
+          <SiteDashboardModal
+            site={site}
+            onClose={() => setActiveOverlay('none')}
+            onSelectEntity={goToEntity}
+          />
+        )}
+
+        {searchOpen && (
+          <GlobalSearch site={site} onClose={() => setSearchOpen(false)} onPick={(r) => goToEntity(r.entity)} />
+        )}
+
+        {tourStep !== null && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,520px)] p-4 bg-slate-900/95 border border-slate-700 rounded-xl shadow-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-[11px] font-medium text-amber-400">
+                Visite guidée · {tourStep + 1}/{TOUR_STEPS.length}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setTourStep(Math.max(0, tourStep - 1))}
+                  disabled={tourStep === 0}
+                  aria-label="Étape précédente"
+                  className="p-1 rounded text-slate-300 hover:text-white hover:bg-slate-800 disabled:text-slate-700"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => (tourStep + 1 < TOUR_STEPS.length ? setTourStep(tourStep + 1) : stopTour())}
+                  aria-label="Étape suivante"
+                  className="p-1 rounded text-slate-300 hover:text-white hover:bg-slate-800"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={stopTour}
+                  aria-label="Arrêter la visite"
+                  title="Arrêter (Échap)"
+                  className="p-1 rounded text-slate-300 hover:text-white hover:bg-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="mt-1 text-sm font-semibold text-slate-100">{TOUR_STEPS[tourStep].title}</div>
+            <p className="mt-0.5 text-xs text-slate-300">{TOUR_STEPS[tourStep].text}</p>
+            <div className="mt-3 h-0.5 bg-slate-800 rounded-full overflow-hidden">
+              <div
+                key={tourStep}
+                className="h-full bg-amber-400 origin-left"
+                style={{ animation: `oc-tour ${TOUR_STEP_MS}ms linear forwards` }}
+              />
+            </div>
+            <style>{'@keyframes oc-tour{from{transform:scaleX(0)}to{transform:scaleX(1)}}'}</style>
+          </div>
+        )}
 
         {activeOverlay === 'editor' && (
           <EntityEditorDrawer

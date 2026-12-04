@@ -15,6 +15,17 @@ export async function exportSvgDiagram(site: TelecomSite, budget: OpticalBudgetR
   downloadSvgEngineeringDiagram(site, budget);
 }
 
+// Documents terrain (étiquettes à QR code, fiche de brassage) : chargés eux aussi à la demande
+export async function exportCableLabels(site: TelecomSite): Promise<void> {
+  const { downloadCableLabels } = await import('./fieldDocuments');
+  await downloadCableLabels(site);
+}
+
+export async function exportPatchingSheet(site: TelecomSite, budget: OpticalBudgetReport): Promise<void> {
+  const { downloadPatchingSheet } = await import('./fieldDocuments');
+  await downloadPatchingSheet(site, budget);
+}
+
 export const EXPORT_UNAVAILABLE_MESSAGE =
   "Export impossible : les outils d'export n'ont pas pu être chargés (pas de connexion ?).";
 

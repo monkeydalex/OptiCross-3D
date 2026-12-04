@@ -18,6 +18,8 @@ const GLOSSARY: [string, string][] = [
   ['Chemin de câbles', 'Goulotte dans laquelle passent les câbles : au-dessus des baies (aérien) ou sous le faux plancher.'],
   ['Faux plancher', 'Plancher surélevé de 60 cm, fait de dalles de 60 × 60 cm. Des câbles peuvent passer dessous.'],
   ['Calepinage', 'Plan de pose des baies sur les dalles du sol : une baie occupe exactement une dalle.'],
+  ['Brin, tube', "Une rocade regroupe ses fibres (brins) par tubes de 12. Brins et tubes suivent un code couleur normalisé : 1 bleu, 2 orange, 3 vert, 4 marron…"],
+  ['Obturateur', 'Plaque pleine qui ferme un emplacement vide de la baie, à l’avant.'],
   ['Perte (dB)', "Affaiblissement de la lumière le long du parcours (longueur, connecteurs, soudures). Plus c'est petit, mieux c'est."],
   ['Signal reçu RX (dBm)', "Puissance de lumière qui arrive au bout. Elle doit rester au-dessus de ce que le récepteur sait capter : l'écart s'appelle la marge."],
 ];
@@ -33,8 +35,11 @@ const SHORTCUTS: [string, string][] = [
   ['I', 'Mode immersif : masquer ou réafficher tous les panneaux'],
   ['L', 'Masquer ou afficher la légende'],
   ['R', 'Mettre en surbrillance les rocades (câbles entre les salles)'],
+  ['Ctrl+K', 'Rechercher un port, un câble, une baie ou un circuit et y aller'],
+  ['B', 'Ouvrir ou fermer le tableau de bord (occupation, brins, alertes)'],
+  ['↑ ↓ puis Entrée', 'Dans la recherche : choisir un résultat et y aller'],
   ['?', 'Ouvrir cette aide'],
-  ['Échap', 'Fermer la fenêtre ouverte, ou abandonner le brassage en cours'],
+  ['Échap', 'Fermer la fenêtre ouverte, arrêter la visite guidée, ou abandonner le brassage en cours'],
   ['Ctrl+Z / Ctrl+Y', 'Annuler / rétablir la dernière modification'],
 ];
 
@@ -134,13 +139,41 @@ export const HelpModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
           <li>Choisissez un parcours dans « Scénario », en bas : il s&apos;illumine dans la scène.</li>
           <li>Faites tourner la vue (clic gauche + glisser) et double-cliquez sur une baie pour vous en approcher.</li>
           <li>Survolez un élément pour lire sa fiche ; cliquez dessus pour la modifier dans l&apos;éditeur.</li>
-          <li>Pour poser ou retirer un câble, ouvrez « Brassage &amp; Câblage » : un mode d&apos;emploi y est intégré.</li>
+          <li>Pour poser ou retirer un câble, ouvrez « Brassage » dans le menu du haut : un mode d&apos;emploi y est intégré.</li>
           <li>
             Votre travail est enregistré automatiquement dans ce navigateur. « Fichier &amp; Export » permet de
-            l&apos;enregistrer dans un fichier, de rouvrir un fichier, d&apos;exporter un dossier PDF ou de revenir à
-            l&apos;exemple de départ.
+            l&apos;enregistrer dans un fichier, de rouvrir un fichier, d&apos;exporter un dossier PDF, d&apos;imprimer
+            des étiquettes ou une fiche de brassage, ou de revenir à l&apos;exemple de départ.
           </li>
         </ol>
+      </Section>
+
+      <Section title="Outils de suivi et de terrain">
+        <ul className="space-y-1.5">
+          <li>
+            <strong>Tableau de bord</strong> (menu du haut, ou touche B) : chiffres clés du site, alertes de
+            remplissage, occupation de chaque tiroir et de chaque baie. Son onglet « Rocades et brins » montre,
+            tube par tube, les brins libres et ceux utilisés par un circuit. Un clic sur une ligne amène la vue
+            sur l&apos;élément.
+          </li>
+          <li>
+            <strong>Recherche</strong> (loupe en haut, ou Ctrl+K) : tapez un code de port, de câble, de baie ou de
+            circuit, sans vous soucier des accents ; Entrée amène la vue dessus et ouvre sa fiche.
+          </li>
+          <li>
+            <strong>Documents pour le terrain</strong> (« Fichier &amp; Export », rubrique « Pour le terrain ») :
+            planche d&apos;étiquettes de câbles à QR code à imprimer, et fiche de brassage du circuit affiché, à
+            cocher et signer sur place.
+          </li>
+          <li>
+            <strong>Visite guidée</strong> (bouton dans les contrôles du bas) : la caméra présente le site en sept
+            étapes commentées ; Échap l&apos;arrête.
+          </li>
+          <li>
+            <strong>Rocades en surbrillance</strong> (touche R) fait ressortir tous les câbles entre salles ;
+            <strong> Effets lumineux</strong> coupe le halo si l&apos;animation est saccadée.
+          </li>
+        </ul>
       </Section>
 
       <Section title="Petit glossaire">
