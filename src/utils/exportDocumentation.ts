@@ -275,239 +275,360 @@ export function downloadSvgEngineeringDiagram(
   URL.revokeObjectURL(url);
 }
 
-export function downloadPdfEngineeringReport(
-  site: TelecomSite,
-  budget: OpticalBudgetReport
-): void {
-  const doc = new jsPDF({
-    orientation: 'landscape',
-    unit: 'mm',
-    format: 'a4',
-  });
+// =============================================================================
+// DOSSIER TECHNIQUE PDF (A4 paysage, plusieurs pages)
+// =============================================================================
 
-  doc.setFillColor(10, 15, 29);
-  doc.rect(0, 0, 297, 210, 'F');
+// La police standard du PDF (Helvetica) n'écrit que le jeu Latin-1 : les accents français
+// y sont, mais pas les flèches, tirets longs ou symboles. On les remplace par un équivalent.
+const PDF_REPLACEMENTS: [RegExp, string][] = [
+  [/↔/g, '<->'],
+  [/[→⇒➜]/g, '->'],
+  [/[←⇐]/g, '<-'],
+  [/[—–‑]/g, '-'],
+  [/[‘’‚]/g, "'"],
+  [/[“”„]/g, '"'],
+  [/…/g, '...'],
+  [/[•●]/g, '-'],
+  [/≥/g, '>='],
+  [/≤/g, '<='],
+  [/œ/g, 'oe'],
+  [/Œ/g, 'OE'],
+];
 
-  doc.setDrawColor(51, 65, 85);
-  doc.setLineWidth(0.5);
-  doc.rect(6, 6, 285, 198);
+export function pdfText(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of PDF_REPLACEMENTS) out = out.replace(pattern, replacement);
+  // Tout autre caractère hors Latin-1 (▲, ▼, ✓, ★…) est retiré, puis les espaces doublés résorbés
+  return Array.from(out)
+    .filter((ch) => (ch.codePointAt(0) ?? 0) <= 0xff)
+    .join('')
+    .replace(/ {2,}/g, ' ')
+    .trim();
+}
 
-  doc.setFillColor(15, 23, 42);
-  doc.rect(6, 6, 285, 20, 'F');
-  doc.setTextColor(248, 250, 252);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text(
-    `DOSSIER D'INGENIERIE CROSS-CONNECT MONOMODE OS2 (JARRETIERES VS CABLES ROCADES) — ${site.code}`,
-    12,
-    14
-  );
+const PAGE_W = 297;
+const PAGE_H = 210;
+const MARGIN = 12;
+const CONTENT_BOTTOM = 194;
+type Rgb = [number, number, number];
+const C = {
+  page: [10, 15, 29] as Rgb,
+  panel: [15, 23, 42] as Rgb,
+  row: [30, 41, 59] as Rgb,
+  border: [71, 85, 105] as Rgb,
+  title: [248, 250, 252] as Rgb,
+  text: [203, 213, 225] as Rgb,
+  muted: [148, 163, 184] as Rgb,
+  amber: [245, 158, 11] as Rgb,
+  sky: [56, 189, 248] as Rgb,
+  green: [16, 185, 129] as Rgb,
+  yellow: [251, 191, 36] as Rgb,
+};
 
-  doc.setTextColor(148, 163, 184);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
-  doc.text(
-    `Salle Operateur (Baie SFR - Cable 24FO)  |  Salle MMR (Acces Exclusif Hebergeur - Cross-Connect Mono/Bi-Fibre)  |  Salle Client (Baie Client - Cable 12FO)`,
-    12,
-    21
-  );
-
-  doc.setTextColor(245, 158, 11);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text(
-    '01. ARCHITECTURE PHYSIQUE DES SALLES & RESPONSABILITE DES CABLES ROCADES (100% OS2)',
-    12,
-    34
-  );
-
-  site.rooms.forEach((rm, idx) => {
-    const boxX = 12 + idx * 92;
-    const boxY = 38;
-    const boxW = 87;
-    const boxH = 42;
-
-    doc.setFillColor(15, 23, 42);
-    doc.setDrawColor(71, 85, 105);
-    doc.roundedRect(boxX, boxY, boxW, boxH, 2, 2, 'FD');
-
-    doc.setTextColor(248, 250, 252);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.8);
-    doc.text(`${rm.name.slice(0, 36)}`, boxX + 3, boxY + 6.5);
-
-    doc.setTextColor(56, 189, 248);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.text(`${rm.accessRestriction.slice(0, 50)}`, boxX + 3, boxY + 12);
-
-    const roomRacks = site.racks.filter((r) => r.roomId === rm.id);
-    roomRacks.forEach((rk, rIdx) => {
-      const rx = boxX + 3 + rIdx * 40;
-      const ry = boxY + 15.5;
-      doc.setFillColor(30, 41, 59);
-      doc.setDrawColor(100, 116, 139);
-      doc.roundedRect(rx, ry, 38, 22, 1.5, 1.5, 'FD');
-
-      doc.setTextColor(245, 158, 11);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.2);
-      doc.text(`${rk.code} (${rk.calepinage.tileColumn}-${String(rk.calepinage.tileRow).padStart(2, '0')})`, rx + 2, ry + 5);
-
-      doc.setTextColor(56, 189, 248);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.2);
-      doc.text(`${rk.calepinage.rowLabel.slice(0, 14)} · ${rk.calepinage.positionInRow}`, rx + 2, ry + 9.5);
-
-      const eqs = site.equipments.filter((e) => e.rackId === rk.id);
-      doc.setTextColor(203, 213, 225);
-      doc.setFontSize(6);
-      eqs.slice(0, 2).forEach((eq, eIdx) => {
-        doc.text(`U${eq.uPosition}: ${eq.code.slice(0, 15)}`, rx + 2, ry + 14 + eIdx * 4);
-      });
-    });
-  });
-
-  doc.setTextColor(245, 158, 11);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text(`02. SCHEMA LOGIQUE DE BOUT EN BOUT : ${budget.title}`, 12, 90);
-
-  if (budget.hops.length > 0) {
-    const stationsCount = budget.hops.length + 1;
-    const stepW = Math.min(46, 265 / stationsCount);
-
-    budget.hops.forEach((h, idx) => {
-      const sx = 12 + idx * stepW;
-      doc.setFillColor(15, 23, 42);
-      doc.setDrawColor(56, 189, 248);
-      doc.roundedRect(sx, 94, stepW - 8, 26, 1.5, 1.5, 'FD');
-
-      doc.setTextColor(248, 250, 252);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7);
-      doc.text(h.sourceRack.code, sx + 2, 100);
-      doc.setTextColor(203, 213, 225);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.2);
-      doc.text(h.sourceEquipment.code.slice(0, 16), sx + 2, 105);
-      doc.setTextColor(251, 191, 36);
-      doc.text(`${h.sourcePort.label} (${h.sourcePort.connector})`, sx + 2, 110.5);
-      doc.setTextColor(56, 189, 248);
-      doc.text(
-        h.fiber.kind === 'trunk_cable'
-          ? `Cable ${h.fiber.trunkCapacity || '24FO'}`
-          : `Jarretiere ${h.fiber.polarity.split(' ')[0]}`,
-        sx + 2,
-        116
-      );
-
-      doc.setDrawColor(245, 158, 11);
-      doc.setLineWidth(0.8);
-      doc.line(sx + stepW - 8, 107, sx + stepW, 107);
-
-      if (idx === budget.hops.length - 1) {
-        const fx = 12 + (idx + 1) * stepW;
-        doc.setFillColor(15, 23, 42);
-        doc.setDrawColor(16, 185, 129);
-        doc.roundedRect(fx, 94, stepW - 8, 26, 1.5, 1.5, 'FD');
-        doc.setTextColor(248, 250, 252);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7);
-        doc.text(h.targetRack.code, fx + 2, 100);
-        doc.setTextColor(203, 213, 225);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6.2);
-        doc.text(h.targetEquipment.code.slice(0, 16), fx + 2, 105);
-        doc.setTextColor(251, 191, 36);
-        doc.text(`${h.targetPort.label} (${h.targetPort.connector})`, fx + 2, 110.5);
-        doc.setTextColor(16, 185, 129);
-        doc.text(`RX: ${budget.rxPowerDbm} dBm`, fx + 2, 116);
-      }
-    });
+// Page PDF avec curseur vertical : ensureSpace() ouvre une nouvelle page au lieu de déborder
+class PdfPage {
+  y = 0;
+  constructor(private doc: jsPDF, private site: TelecomSite, private subtitle: string) {
+    this.decorate(true);
   }
 
-  doc.setTextColor(245, 158, 11);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text('03. CARNET DE CABLAGE DETAILLE (JARRETIERE VS CABLE ROCADE) & BILAN OTDR', 12, 130);
-
-  doc.setFillColor(30, 41, 59);
-  doc.rect(12, 134, 195, 7, 'F');
-  doc.setTextColor(226, 232, 240);
-  doc.setFontSize(7);
-  doc.text('#', 14, 138.8);
-  doc.text('NATURE PHYSIQUE & POLARITE', 21, 138.8);
-  doc.text('ORIGINE (BAIE / TIROIR / PORT)', 72, 138.8);
-  doc.text('DESTINATION (BAIE / TIROIR / PORT)', 130, 138.8);
-  doc.text('LONG.', 182, 138.8);
-  doc.text('PERTE', 195, 138.8);
-
-  budget.hops.forEach((h, idx) => {
-    const ry = 146 + idx * 7.5;
-    doc.setTextColor(245, 158, 11);
-    doc.setFont('helvetica', 'bold');
-    doc.text(`0${h.stepIndex}`, 14, ry);
-
-    const natureText =
-      h.fiber.kind === 'trunk_cable'
-        ? `Cable Rocade ${h.fiber.trunkCapacity || '24FO'} (Hebergeur)`
-        : `Jarretiere ${h.fiber.polarity.split(' ')[0]}`;
-    doc.setTextColor(56, 189, 248);
-    doc.text(natureText, 21, ry);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(203, 213, 225);
-    doc.text(
-      `${h.sourceRack.code} · ${h.sourceEquipment.code.slice(0, 14)} [${h.sourcePort.label}]`,
-      72,
-      ry
+  private decorate(first: boolean) {
+    const { doc } = this;
+    doc.setFillColor(...C.page);
+    doc.rect(0, 0, PAGE_W, PAGE_H, 'F');
+    doc.setDrawColor(51, 65, 85);
+    doc.setLineWidth(0.5);
+    doc.rect(6, 6, PAGE_W - 12, PAGE_H - 12);
+    doc.setFillColor(...C.panel);
+    doc.rect(6, 6, PAGE_W - 12, first ? 20 : 12, 'F');
+    this.write(
+      first
+        ? `Dossier d'ingénierie cross-connect monomode OS2 — ${this.site.code}`
+        : `${this.site.code} — Dossier d'ingénierie (suite)`,
+      MARGIN,
+      first ? 14 : 13.5,
+      { size: first ? 12 : 9, bold: true, color: C.title }
     );
-    doc.text(
-      `${h.targetRack.code} · ${h.targetEquipment.code.slice(0, 14)} [${h.targetPort.label}]`,
-      130,
-      ry
-    );
+    if (first) {
+      this.write(this.subtitle, MARGIN, 21, { size: 8, color: C.muted, maxWidth: PAGE_W - 2 * MARGIN });
+    }
+    this.y = first ? 34 : 26;
+  }
 
-    doc.setTextColor(248, 250, 252);
-    doc.text(`${h.fiber.lengthMeters}m`, 182, ry);
+  ensureSpace(height: number): boolean {
+    if (this.y + height <= CONTENT_BOTTOM) return false;
+    this.doc.addPage();
+    this.decorate(false);
+    return true;
+  }
 
-    doc.setTextColor(251, 191, 36);
-    doc.text(`-${h.calculatedLossDb.toFixed(2)}dB`, 195, ry);
-  });
+  // Texte raccourci (« ... ») s'il dépasse maxWidth
+  write(
+    text: string,
+    x: number,
+    y: number,
+    opts: { size?: number; bold?: boolean; color?: Rgb; maxWidth?: number; align?: 'left' | 'right' } = {}
+  ) {
+    const { doc } = this;
+    doc.setFont('helvetica', opts.bold ? 'bold' : 'normal');
+    doc.setFontSize(opts.size ?? 7);
+    doc.setTextColor(...(opts.color ?? C.text));
+    let value = pdfText(text);
+    if (opts.maxWidth !== undefined && doc.getTextWidth(value) > opts.maxWidth) {
+      while (value.length > 1 && doc.getTextWidth(`${value}...`) > opts.maxWidth) value = value.slice(0, -1);
+      value = `${value.trimEnd()}...`;
+    }
+    doc.text(value, x, y, opts.align === 'right' ? { align: 'right' } : undefined);
+  }
 
-  doc.setFillColor(15, 23, 42);
-  doc.setDrawColor(71, 85, 105);
-  doc.roundedRect(212, 134, 73, 62, 2, 2, 'FD');
+  section(title: string) {
+    this.ensureSpace(14);
+    this.write(title, MARGIN, this.y, { size: 9.5, bold: true, color: C.amber });
+    this.y += 5;
+  }
 
-  doc.setTextColor(248, 250, 252);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.text('BILAN OPTIQUE MONOMODE OS2', 216, 141);
+  // Tableau : l'en-tête est répété en haut de chaque nouvelle page
+  table(
+    columns: { label: string; width: number; align?: 'right' }[],
+    rows: { cells: string[]; colors?: Rgb[]; group?: boolean }[]
+  ) {
+    const rowH = 6.2;
+    const header = () => {
+      this.doc.setFillColor(...C.row);
+      this.doc.rect(MARGIN, this.y, PAGE_W - 2 * MARGIN, 6.5, 'F');
+      let x = MARGIN + 2;
+      for (const col of columns) {
+        this.write(col.label, col.align === 'right' ? x + col.width - 4 : x, this.y + 4.4, {
+          size: 6.8,
+          bold: true,
+          color: C.title,
+          maxWidth: col.width - 3,
+          align: col.align,
+        });
+        x += col.width;
+      }
+      this.y += 6.5;
+    };
+    this.ensureSpace(6.5 + rowH);
+    header();
+    rows.forEach((row, rIdx) => {
+      if (this.ensureSpace(rowH)) header();
+      if (row.group) {
+        // Ligne de regroupement (ex. une salle) sur toute la largeur du tableau
+        this.doc.setFillColor(...C.panel);
+        this.doc.rect(MARGIN, this.y, PAGE_W - 2 * MARGIN, rowH, 'F');
+        this.write(row.cells[0], MARGIN + 2, this.y + 4.2, {
+          size: 7,
+          bold: true,
+          color: row.colors?.[0] ?? C.title,
+          maxWidth: PAGE_W - 2 * MARGIN - 4,
+        });
+        this.y += rowH;
+        return;
+      }
+      if (rIdx % 2 === 1) {
+        this.doc.setFillColor(13, 20, 36);
+        this.doc.rect(MARGIN, this.y, PAGE_W - 2 * MARGIN, rowH, 'F');
+      }
+      let x = MARGIN + 2;
+      row.cells.forEach((cell, cIdx) => {
+        const col = columns[cIdx];
+        this.write(cell, col.align === 'right' ? x + col.width - 4 : x, this.y + 4.2, {
+          size: 6.4,
+          color: row.colors?.[cIdx] ?? C.text,
+          maxWidth: col.width - 3,
+          align: col.align,
+        });
+        x += col.width;
+      });
+      this.y += rowH;
+    });
+    this.y += 4;
+  }
+}
 
-  const metrics = [
-    ['Standard Fibre :', '100% OS2 Monomode'],
-    ['Longueur Totale :', `${budget.totalLengthMeters.toFixed(1)} metres`],
-    ['Longueur d\'onde :', `${budget.wavelengthNm} nm`],
-    ['Connecteurs / Episs. :', `${budget.totalConnectors} conn. / ${budget.totalSplices} ep.`],
-    ['Perte d\'Insertion :', `-${budget.totalAttenuationDb.toFixed(2)} dB`],
-    ['Puissance TX / RX :', `+${budget.txPowerDbm.toFixed(1)} / ${budget.rxPowerDbm.toFixed(2)} dBm`],
-    ['Marge Optique :', `+${budget.opticalMarginDb.toFixed(2)} dB (${budget.status.toUpperCase()})`],
-    ['Acces Salle MMR :', 'Exclusif Hebergeur Tiers'],
+// Schéma logique : une boîte par équipement traversé, 6 par ligne, retour à la ligne au-delà
+function drawLogicalChain(page: PdfPage, doc: jsPDF, budget: OpticalBudgetReport) {
+  // Chaque boîte : un équipement traversé, avec le tronçon qui en repart (aucun pour la dernière)
+  type Hop = OpticalBudgetReport['hops'][number];
+  const stations: { rack: string; eq: string; port: string; hop?: Hop }[] = budget.hops.map((h) => ({
+    rack: h.sourceRack.code,
+    eq: h.sourceEquipment.code,
+    port: `${h.sourcePort.label} (${h.sourcePort.connector})`,
+    hop: h,
+  }));
+  const last = budget.hops[budget.hops.length - 1];
+  if (last) {
+    stations.push({
+      rack: last.targetRack.code,
+      eq: last.targetEquipment.code,
+      port: `${last.targetPort.label} (${last.targetPort.connector})`,
+    });
+  }
+  const perRow = 6;
+  const boxW = 38;
+  const gap = (PAGE_W - 2 * MARGIN - perRow * boxW) / (perRow - 1);
+  const boxH = 24;
+  for (let i = 0; i < stations.length; i += perRow) {
+    page.ensureSpace(boxH + 4);
+    const rowStations = stations.slice(i, i + perRow);
+    rowStations.forEach((st, j) => {
+      const x = MARGIN + j * (boxW + gap);
+      const isLast = i + j === stations.length - 1;
+      doc.setFillColor(...C.panel);
+      doc.setDrawColor(...(isLast ? C.green : C.sky));
+      doc.setLineWidth(0.4);
+      doc.roundedRect(x, page.y, boxW, boxH, 1.5, 1.5, 'FD');
+      page.write(st.rack, x + 2, page.y + 5.5, { size: 7, bold: true, color: C.title, maxWidth: boxW - 4 });
+      page.write(st.eq, x + 2, page.y + 10.5, { size: 6.3, maxWidth: boxW - 4 });
+      page.write(st.port, x + 2, page.y + 15.5, { size: 6.3, color: C.yellow, maxWidth: boxW - 4 });
+      const hop = st.hop;
+      if (!hop) {
+        page.write(`RX : ${budget.rxPowerDbm.toFixed(2)} dBm`, x + 2, page.y + 20.5, { size: 6.3, bold: true, color: C.green });
+      } else {
+        page.write(
+          hop.fiber.kind === 'trunk_cable'
+            ? `Rocade ${hop.fiber.trunkCapacity || '24FO'} →`
+            : `Jarretière ${hop.fiber.polarity.split(' ')[0]} →`,
+          x + 2,
+          page.y + 20.5,
+          { size: 6.3, color: C.sky, maxWidth: boxW - 4 }
+        );
+        if (j < rowStations.length - 1) {
+          doc.setDrawColor(...C.amber);
+          doc.setLineWidth(0.8);
+          doc.line(x + boxW, page.y + boxH / 2, x + boxW + gap, page.y + boxH / 2);
+        }
+      }
+    });
+    page.y += boxH + 4;
+  }
+}
+
+export function buildPdfEngineeringReport(site: TelecomSite, budget: OpticalBudgetReport): jsPDF {
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const roomNames = site.rooms.map((rm) => rm.name).join('  |  ');
+  const page = new PdfPage(doc, site, `${site.name} — ${roomNames}`);
+
+  // 01. Parcours de bout en bout
+  page.section(`01. Schéma logique de bout en bout : ${budget.title}`);
+  if (budget.hops.length > 0) drawLogicalChain(page, doc, budget);
+  else {
+    page.write('Aucun tronçon dans ce parcours.', MARGIN, page.y + 3, { color: C.muted });
+    page.y += 8;
+  }
+
+  // 02. Bilan optique (2 colonnes)
+  page.section('02. Bilan optique monomode OS2');
+  const metrics: [string, string][] = [
+    ['Longueur totale', `${budget.totalLengthMeters.toFixed(1)} m`],
+    ['Longueur d\'onde', `${budget.wavelengthNm} nm`],
+    ['Connecteurs / épissures', `${budget.totalConnectors} conn. / ${budget.totalSplices} ép.`],
+    ['Perte d\'insertion', `-${budget.totalAttenuationDb.toFixed(2)} dB`],
+    ['Puissance TX / RX', `+${budget.txPowerDbm.toFixed(1)} / ${budget.rxPowerDbm.toFixed(2)} dBm`],
+    ['Marge optique', `+${budget.opticalMarginDb.toFixed(2)} dB (${budget.status.toUpperCase()})`],
   ];
-
-  metrics.forEach(([k, v], mIdx) => {
-    const my = 148 + mIdx * 5.6;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.setTextColor(148, 163, 184);
-    doc.text(k, 216, my);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(248, 250, 252);
-    doc.text(v, 281, my, { align: 'right' });
+  page.ensureSpace(3 * 6 + 4);
+  metrics.forEach(([k, v], i) => {
+    const x = MARGIN + (i % 2) * 136;
+    const y = page.y + Math.floor(i / 2) * 6;
+    page.write(k, x, y, { color: C.muted });
+    page.write(v, x + 128, y, { bold: true, color: C.title, align: 'right' });
   });
+  page.y += 3 * 6 + 4;
 
+  // 03. Carnet de câblage
+  page.section('03. Carnet de câblage (jarretières et câbles rocades)');
+  const pathwayCode = (id: string) => site.pathways.find((pw) => pw.id === id)?.code ?? id;
+  page.table(
+    [
+      { label: '#', width: 8 },
+      { label: 'Code · nature · polarité', width: 62 },
+      { label: 'Origine (baie · équipement · port)', width: 56 },
+      { label: 'Destination (baie · équipement · port)', width: 56 },
+      { label: 'Chemins empruntés', width: 59 },
+      { label: 'Long.', width: 14, align: 'right' },
+      { label: 'Perte', width: 18, align: 'right' },
+    ],
+    budget.hops.map((h) => ({
+      cells: [
+        String(h.stepIndex).padStart(2, '0'),
+        `${h.fiber.code} · ${
+          h.fiber.kind === 'trunk_cable'
+            ? `Rocade ${h.fiber.trunkCapacity || '24FO'}`
+            : h.fiber.kind === 'cross_connect_jumper'
+            ? 'Cross-connect'
+            : 'Jarretière'
+        } · ${h.fiber.polarity.split(' ')[0]}`,
+        `${h.sourceRack.code} · ${h.sourceEquipment.code} · P${String(h.sourcePort.number).padStart(2, '0')}`,
+        `${h.targetRack.code} · ${h.targetEquipment.code} · P${String(h.targetPort.number).padStart(2, '0')}`,
+        h.fiber.pathwayIds.length > 0 ? h.fiber.pathwayIds.map(pathwayCode).join(' → ') : 'Goulotte de baie',
+        `${h.fiber.lengthMeters} m`,
+        `-${h.calculatedLossDb.toFixed(2)} dB`,
+      ],
+      colors: [C.amber, C.sky, C.text, C.text, C.muted, C.title, C.yellow],
+    }))
+  );
+
+  // 04. Inventaire complet : salles, baies, tous les équipements
+  page.section('04. Inventaire des salles, baies et équipements');
+  const rows: { cells: string[]; colors?: Rgb[]; group?: boolean }[] = [];
+  for (const room of site.rooms) {
+    rows.push({ cells: [`${room.code} — ${room.name}`], colors: [C.amber], group: true });
+    for (const rack of site.racks.filter((rk) => rk.roomId === room.id)) {
+      const facing = Math.abs(rack.rotationY) > 0.1 ? 'avant au nord' : 'avant au sud';
+      const tile = `${rack.calepinage.tileColumn}-${String(rack.calepinage.tileRow).padStart(2, '0')}`;
+      const equipments = site.equipments
+        .filter((eq) => eq.rackId === rack.id)
+        .sort((a, b) => b.uPosition - a.uPosition);
+      const rackCell = `${rack.code} · dalle ${tile} · ${facing}`;
+      if (equipments.length === 0) {
+        rows.push({ cells: [rackCell, '', '(baie vide)', '', '', ''], colors: [C.sky, C.text, C.muted] });
+      }
+      for (const eq of equipments) {
+        const used = eq.ports.filter((p) => p.connectedFiberId || p.rearConnectedFiberId).length;
+        rows.push({
+          cells: [
+            rackCell,
+            `U${eq.uPosition}-U${eq.uPosition + eq.uHeight - 1}`,
+            eq.code,
+            eq.name,
+            `${eq.manufacturer} ${eq.model}`,
+            `${used} / ${eq.ports.length}`,
+          ],
+          colors: [C.sky, C.yellow, C.title, C.text, C.muted, C.sky],
+        });
+      }
+    }
+  }
+  page.table(
+    [
+      { label: 'Baie · dalle · sens', width: 56 },
+      { label: 'Position', width: 17 },
+      { label: 'Équipement', width: 37 },
+      { label: 'Désignation', width: 76 },
+      { label: 'Fabricant · modèle', width: 67 },
+      { label: 'Ports', width: 20, align: 'right' },
+    ],
+    rows
+  );
+
+  // Pied de page : numérotation sur toutes les pages
+  const total = doc.getNumberOfPages();
+  for (let i = 1; i <= total; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(...C.muted);
+    doc.text(pdfText(`OptiCross 3D — ${site.code} — page ${i} / ${total}`), PAGE_W - MARGIN, PAGE_H - 9, {
+      align: 'right',
+    });
+  }
+  return doc;
+}
+
+export function downloadPdfEngineeringReport(site: TelecomSite, budget: OpticalBudgetReport): void {
   const cleanCode = (budget.crossConnectId || site.code).replace(/[^a-zA-Z0-9-_]/g, '_');
-  doc.save(`Dossier_OptiCross_OS2_${cleanCode}.pdf`);
+  buildPdfEngineeringReport(site, budget).save(`Dossier_OptiCross_OS2_${cleanCode}.pdf`);
 }
