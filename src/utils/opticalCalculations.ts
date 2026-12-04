@@ -223,3 +223,15 @@ export function traceEndToEndChainFromPortOrFiber(
 
   return chain;
 }
+
+// Salles traversées par un parcours, dans l'ordre (une salle n'apparaît qu'une fois de suite),
+// pour le bandeau du circuit au lieu d'un texte écrit en dur.
+export function roomsAlongRoute(hops: Pick<HopSegmentDetail, 'sourceRoom' | 'targetRoom'>[]): Room[] {
+  const rooms: Room[] = [];
+  for (const hop of hops) {
+    for (const room of [hop.sourceRoom, hop.targetRoom]) {
+      if (rooms[rooms.length - 1]?.id !== room.id) rooms.push(room);
+    }
+  }
+  return rooms;
+}

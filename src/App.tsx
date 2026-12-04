@@ -38,6 +38,7 @@ import {
 import {
   calculateSegmentLossDb,
   buildOpticalBudgetForFibers,
+  roomsAlongRoute,
   traceEndToEndChainFromPortOrFiber,
 } from './utils/opticalCalculations';
 import {
@@ -995,18 +996,16 @@ export default function App() {
           >
             <ChevronUp className="w-3.5 h-3.5" />
           </button>
+          {/* Salles traversées par le parcours affiché, dans leur couleur (tirées des données) */}
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-            <span className="font-semibold text-slate-100">
-              Baie SFR (Câble 24FO)
-            </span>
-            <span aria-hidden="true">→</span>
-            <span className="font-semibold text-amber-400">
-              Salle MMR (Accès Exclusif Hébergeur · Cross-Connect)
-            </span>
-            <span aria-hidden="true">←</span>
-            <span className="font-semibold text-emerald-400">
-              Baie Client (Câble 12FO)
-            </span>
+            {roomsAlongRoute(activeOpticalBudget.hops).map((room, idx) => (
+              <React.Fragment key={`${room.id}-${idx}`}>
+                {idx > 0 && <span aria-hidden="true">→</span>}
+                <span className="font-semibold" style={{ color: room.colorHex }}>
+                  {room.name.split(' (')[0]}
+                </span>
+              </React.Fragment>
+            ))}
           </div>
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums">

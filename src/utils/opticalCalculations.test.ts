@@ -3,6 +3,7 @@ import { INITIAL_TELECOM_SITE, syncSitePortStatuses } from '../data/initialSiteD
 import {
   buildOpticalBudgetForFibers,
   calculateSegmentLossDb,
+  roomsAlongRoute,
   traceEndToEndChainFromPortOrFiber,
 } from './opticalCalculations';
 import { relocateRackToTile, tileToWorldPosition, worldPositionToTile } from './calepinageUtils';
@@ -60,5 +61,25 @@ describe('calepinage 60×60 cm', () => {
     const moved = relocateRackToTile(rack, room, 'E', 3);
     expect(moved.position3D).toEqual(tileToWorldPosition(room, 'E', 3));
     expect([moved.calepinage.tileColumn, moved.calepinage.tileRow]).toEqual(['E', 3]);
+  });
+});
+
+describe('salles traversées par un parcours (bandeau du circuit)', () => {
+  const roomsOf = (xcId: string) => {
+    const xc = site.crossConnects.find((c) => c.id === xcId);
+    if (!xc) throw new Error(`Circuit introuvable : ${xcId}`);
+    return roomsAlongRoute(buildOpticalBudgetForFibers(site, xc.fiberIds).hops).map((r) => r.id);
+  };
+
+  test('le cross-connect traverse opérateur, MMR puis client', () => {
+    expect(roomsOf('xc-circuit-01')).toEqual(['room-operator', 'room-mmr', 'room-client']);
+  });
+
+  test("l'uplink PE → SWAG reste dans la salle opérateur", () => {
+    expect(roomsOf('xc-uplink-pe-swag')).toEqual(['room-operator']);
+  });
+
+  test('un parcours vide ne traverse aucune salle', () => {
+    expect(roomsAlongRoute([])).toEqual([]);
   });
 });
