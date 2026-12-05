@@ -68,7 +68,7 @@ export function GlobalSearch({ site, onClose, onPick }: GlobalSearchProps) {
             {results.map((r, i) => (
               <li key={`${r.entity.kind}-${r.entity.id}`} role="option" aria-selected={i === active}>
                 <button
-                  onMouseEnter={() => setActive(i)}
+                  onMouseMove={() => setActive(i)}
                   onClick={() => choose(r)}
                   className={`w-full flex items-center gap-3 px-4 py-2 text-left ${i === active ? 'bg-slate-800' : ''}`}
                 >

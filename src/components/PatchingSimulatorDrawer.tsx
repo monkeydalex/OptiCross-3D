@@ -23,8 +23,15 @@ import {
 } from '../types/telecom';
 import { calculateSegmentLossDb } from '../utils/opticalCalculations';
 import { trunkJacketHex } from '../utils/fiberColors';
+import { IS_TOUCH, UNDO_SENTENCE } from '../utils/touch';
 import { fiberIdOnPortFace, isPortFaceFree } from '../utils/portFaces';
-import { checkPatchEnds, portStatusBlockReason, suggestPatchPair, suggestPatchTarget } from '../utils/patchRules';
+import {
+  checkPatchEnds,
+  existingTrunkLength,
+  portStatusBlockReason,
+  suggestPatchPair,
+  suggestPatchTarget,
+} from '../utils/patchRules';
 import {
   CablePassage,
   estimateCableLength,
@@ -238,8 +245,14 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
           cableKind === 'trunk_cable' ? 'rear' : 'front'
         )
       : [];
+  // Rocade : longueur d'une rocade existante entre les mêmes salles, sinon estimation du trajet
+  const referenceTrunkLength =
+    cableKind === 'trunk_cable' && sourceEq && targetEq
+      ? existingTrunkLength(site, sourceEq.id, targetEq.id, passage === 'underfloor')
+      : null;
   const estimatedLength =
-    sourceRack && targetRack && sourceEq && targetEq
+    referenceTrunkLength ??
+    (sourceRack && targetRack && sourceEq && targetEq
       ? estimateCableLength(
           site.pathways,
           { rack: sourceRack, uPosition: sourceEq.uPosition, uHeight: sourceEq.uHeight },
@@ -247,7 +260,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
           cableKind,
           plannedPathwayIds
         )
-      : 2.5;
+      : 2.5);
   const lengthMeters = lengthOverride ?? estimatedLength;
   const plannedPathwayNames = plannedPathwayIds
     .map((id) => {
@@ -431,7 +444,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
         <div className="text-xs text-slate-300">
           <span className="font-semibold text-slate-100">Sélection Directe en 3D :</span>{' '}
           {isPatchingMode
-            ? 'en 3D, bleu = départ possible, vert = arrivée possible, gris = impossible (survolez pour la raison).'
+            ? `en 3D, bleu = départ possible, vert = arrivée possible, gris = impossible (${IS_TOUCH ? 'touchez-le' : 'survolez-le'} pour la raison).`
             : 'activez pour brancher en cliquant directement sur les ports de la scène.'}
         </div>
         <button
@@ -502,7 +515,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                     Retirer / Débrancher proprement un Port Connecté
                   </div>
                   <p className="text-slate-400 text-[11px] leading-snug mt-0.5">
-                    En 3D, cliquez le port <strong className="text-amber-400">occupé</strong> : sa fiche montre la jarretière branchée devant, avec <strong className="text-rose-400">« Débrancher »</strong>, et la rocade fixe derrière, avec « Voir l&apos;autre bout ». Dans la grille ci-dessous, choisissez le port puis <strong className="text-rose-400">« Débrancher ce port »</strong>, ou utilisez la liste « Liaisons connectées ». Ctrl+Z annule.
+                    En 3D, cliquez le port <strong className="text-amber-400">occupé</strong> : sa fiche montre la jarretière branchée devant, avec <strong className="text-rose-400">« Débrancher »</strong>, et la rocade fixe derrière, avec « Voir l&apos;autre bout ». Dans la grille ci-dessous, choisissez le port puis <strong className="text-rose-400">« Débrancher ce port »</strong>, ou utilisez la liste « Liaisons connectées ». {UNDO_SENTENCE}
                   </p>
                 </div>
               </div>
@@ -900,7 +913,11 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
               </div>
               <p className="text-[11px] text-slate-400 mt-1">
                 {lengthOverride === null ? (
-                  <>Longueur estimée d&apos;après le trajet (réserve comprise).</>
+                  referenceTrunkLength !== null ? (
+                    <>Longueur reprise d&apos;une rocade existante entre les mêmes salles, par le même passage.</>
+                  ) : (
+                    <>Longueur estimée d&apos;après le trajet (réserve comprise).</>
+                  )
                 ) : (
                   <>
                     Saisie manuelle · estimée : {estimatedLength} m{' '}

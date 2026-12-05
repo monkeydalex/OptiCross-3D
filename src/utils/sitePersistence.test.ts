@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { INITIAL_TELECOM_SITE, syncSitePortStatuses } from '../data/initialSiteData';
-import { parseSiteFile, serializeSite } from './sitePersistence';
+import { decodeHistory, encodeHistory, parseSiteFile, serializeSite } from './sitePersistence';
 
 const site = syncSitePortStatuses(INITIAL_TELECOM_SITE);
 
@@ -64,5 +64,23 @@ describe('enregistrement et ouverture du site (JSON)', () => {
     const envelope = JSON.parse(serializeSite(site));
     envelope.site.racks[0].position3D = [1, 'deux'];
     expectError(JSON.stringify(envelope), 'position');
+  });
+});
+
+describe('historique d’annulation conservé au rechargement', () => {
+  const edited = { ...site, name: `${site.name} (modifié)` };
+
+  test('il est repris s’il part du site rechargé', () => {
+    const history = { past: [site], future: [] };
+    expect(decodeHistory(encodeHistory(history, edited), edited)).toEqual(history);
+  });
+
+  test('il est ignoré si le site rechargé est différent', () => {
+    const text = encodeHistory({ past: [site], future: [] }, edited);
+    expect(decodeHistory(text, site)).toEqual({ past: [], future: [] });
+  });
+
+  test('un historique abîmé est ignoré', () => {
+    expect(decodeHistory('pas du json', site)).toEqual({ past: [], future: [] });
   });
 });

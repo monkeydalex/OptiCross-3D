@@ -32,6 +32,7 @@ import {
 } from '../utils/calepinageUtils';
 import { describeRackSlotProblem, findRackSlotProblem } from '../utils/rackSlots';
 import { describeRemoval, removeEquipment, removeRack } from '../utils/siteEditing';
+import { IS_TOUCH } from '../utils/touch';
 
 interface EntityEditorDrawerProps {
   site: TelecomSite;
@@ -40,6 +41,7 @@ interface EntityEditorDrawerProps {
   onUpdateSite: (updater: (prev: TelecomSite) => TelecomSite) => void;
   onTraceFromPortOrFiber: (fiberId?: string, portId?: string) => void;
   onStartPatchFromPort: (equipmentId: string, portId: string) => void;
+  onRemoveFiber: (fiberId: string) => void;
   onClose: () => void;
 }
 
@@ -50,6 +52,7 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
   onUpdateSite,
   onTraceFromPortOrFiber,
   onStartPatchFromPort,
+  onRemoveFiber,
   onClose,
 }) => {
   const [newAttrKey, setNewAttrKey] = useState('');
@@ -354,7 +357,7 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
     const message =
       `Supprimer ${what} ?` +
       (fibers > 0 ? ` ${fibers} fibre(s) branchée(s) seront retirées.` : '') +
-      ' Vous pourrez annuler avec Ctrl+Z.';
+      ` Vous pourrez annuler avec ${IS_TOUCH ? 'le bouton ↶ en haut' : 'Ctrl+Z'}.`;
     if (!window.confirm(message)) return;
     if (target.kind === 'rack' && rackObj) onSelectEntity({ kind: 'room', id: rackObj.roomId });
     if (target.kind === 'equipment' && eqObj) onSelectEntity({ kind: 'rack', id: eqObj.rackId });
@@ -1165,6 +1168,13 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
 
               <div>
                 <label className="block text-xs text-slate-300 mb-1">Statut d&apos;Exploitation</label>
+                {/* Le statut « Connecté » découle du câble branché : on ne peut ni le forcer ni le retirer ici */}
+                {portObj.connectedFiberId ? (
+                  <div className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-slate-300">
+                    Connecté ({site.fibers.find((f) => f.id === portObj.connectedFiberId)?.code ?? 'câble'}) :
+                    débranchez le câble pour changer le statut
+                  </div>
+                ) : (
                 <select
                   value={portObj.status}
                   onChange={(e) =>
@@ -1186,11 +1196,11 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
                   }
                   className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-700 rounded-lg text-slate-100"
                 >
-                  <option value="connected">Connecté (En service)</option>
                   <option value="free">Libre (Bouchon optique)</option>
                   <option value="reserved">Réservé Commande</option>
                   <option value="fault">Défaut / Alarme LOS</option>
                 </select>
+                )}
               </div>
             </div>
 
@@ -1361,6 +1371,15 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
               className="w-full py-2 px-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs rounded-lg transition-colors"
             >
               Isoler toute la Liaison de Bout en Bout contenant ce Tronçon
+            </button>
+            <button
+              type="button"
+              onClick={() => onRemoveFiber(fiberObj.id)}
+              className="w-full py-2 px-3 bg-rose-950/60 hover:bg-rose-900/60 text-rose-200 font-medium text-xs rounded-lg border border-rose-700/60 transition-colors"
+            >
+              {fiberObj.kind === 'trunk_cable'
+                ? 'Retirer ces brins de rocade (libère les deux ports)'
+                : 'Débrancher ce câble (libère les deux ports)'}
             </button>
           </div>
         )}

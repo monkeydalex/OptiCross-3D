@@ -43,6 +43,7 @@ import {
   Rack,
   Equipment,
   Port,
+  PolarityMode,
 } from './types/telecom';
 import {
   calculateSegmentLossDb,
@@ -82,15 +83,18 @@ import {
   trunkPeerPort,
 } from './utils/patchRules';
 import { estimateCableLength, suggestPathwayIds } from './utils/cableRouting';
+import { IS_TOUCH, UNDO_HINT } from './utils/touch';
 import {
   clearSavedSite,
   downloadSiteFile,
+  loadHistoryFromSession,
   loadSavedSite,
+  saveHistoryToSession,
   parseSiteFile,
   saveSiteToBrowser,
 } from './utils/sitePersistence';
 import { useAppUpdate } from './hooks/useAppUpdate';
-import { createHistory, recordChange, redo, undo } from './utils/history';
+import { recordChange, redo, undo } from './utils/history';
 import { formatBuildDate } from './utils/appVersion';
 import {
   EXPORT_UNAVAILABLE_MESSAGE,
@@ -167,8 +171,10 @@ export default function App() {
   }, [site]);
 
   // Annuler / Rétablir : chaque nouvel état du site garde le précédent dans l'historique,
-  // sauf quand il vient lui-même d'une annulation ou d'un rétablissement.
-  const historyRef = useRef(createHistory<TelecomSite>());
+  // sauf quand il vient lui-même d'une annulation ou d'un rétablissement. L'historique est
+  // gardé pour l'onglet : il survit au rechargement de la page.
+  const [initialHistory] = useState(() => loadHistoryFromSession(site));
+  const historyRef = useRef(initialHistory);
   const previousSiteRef = useRef(site);
   const restoringRef = useRef(false);
   const [, setHistoryVersion] = useState(0);
@@ -178,6 +184,9 @@ export default function App() {
     else historyRef.current = recordChange(historyRef.current, previousSiteRef.current);
     previousSiteRef.current = site;
     setHistoryVersion((v) => v + 1); // rafraîchit l'état des boutons
+    // Enregistrement différé : une rafale de modifications n'écrit qu'une fois
+    const timer = window.setTimeout(() => saveHistoryToSession(historyRef.current, site), 400);
+    return () => window.clearTimeout(timer);
   }, [site]);
   const canUndo = historyRef.current.past.length > 0;
   const canRedo = historyRef.current.future.length > 0;
@@ -277,6 +286,7 @@ export default function App() {
   const [planModalTab, setPlanModalTab] = useState<PlanModalTab>('logical_physical');
 
   const [isPatchingMode, setIsPatchingMode] = useState<boolean>(false);
+  const [patchPolarity, setPatchPolarity] = useState<PolarityMode>('Bi-Fibre (2FO Duplex)');
   const [patchingDraftSource, setPatchingDraftSource] = useState<{
     equipmentId: string;
     portId: string;
@@ -514,14 +524,15 @@ export default function App() {
           )
         : 2.5;
 
+    const polarityShort = patchPolarity === 'Mono-Fibre (1FO Simplex)' ? 'Mono-Fibre' : 'Bi-Fibre';
     const newFiber: FiberConnection = {
       id: `fib-3d-${Date.now()}`,
       name:
         kind === 'trunk_cable'
           ? `Câble Fibre Rocade ${trunkCapacity} (${srcRack?.code} → ${dstRack?.code})`
           : kind === 'cross_connect_jumper'
-          ? `Jarretière Cross-Connect MMR Bi-Fibre (${srcEq.code} ${srcPort.label} ↔ ${dstEq.code} ${dstPort.label})`
-          : `Jarretière Optique Intra-Salle Bi-Fibre (${srcEq.code} ${srcPort.label} → ${dstEq.code} ${dstPort.label})`,
+          ? `Jarretière Cross-Connect MMR ${polarityShort} (${srcEq.code} ${srcPort.label} ↔ ${dstEq.code} ${dstPort.label})`
+          : `Jarretière Optique Intra-Salle ${polarityShort} (${srcEq.code} ${srcPort.label} → ${dstEq.code} ${dstPort.label})`,
       code: codeFor(codeSeq),
       kind,
       sourceEquipmentId: srcEq.id,
@@ -529,7 +540,7 @@ export default function App() {
       targetEquipmentId: dstEq.id,
       targetPortId: dstPort.id,
       fiberMode: 'OS2',
-      polarity: 'Bi-Fibre (2FO Duplex)',
+      polarity: patchPolarity,
       trunkCapacity: kind === 'trunk_cable' ? trunkCapacity : undefined,
       activeStrandsUsed:
         kind === 'trunk_cable' ? `Brins FO #01 & FO #02 sur ${trunkCapacity}` : undefined,
@@ -583,7 +594,7 @@ export default function App() {
       })
       .join('');
     setPatchingBannerMsg({
-      text: `${PATCH_KIND_LABELS[kind][0].toUpperCase()}${PATCH_KIND_LABELS[kind].slice(1)} ${newFiber.code} posée : ${srcEq.code} ${srcPort.label} → ${dstEq.code} ${dstPort.label}.${continuation} Ctrl+Z pour annuler.`,
+      text: `${PATCH_KIND_LABELS[kind][0].toUpperCase()}${PATCH_KIND_LABELS[kind].slice(1)} ${newFiber.code} posée : ${srcEq.code} ${srcPort.label} → ${dstEq.code} ${dstPort.label}.${continuation} ${UNDO_HINT}`,
       tone: 'success',
     });
   };
@@ -675,6 +686,16 @@ export default function App() {
 
   const handleRemoveFiber = (fiberId: string) => {
     const removedFib = site.fibers.find((f) => f.id === fiberId);
+    const cutCircuits = site.crossConnects.filter((xc) => xc.fiberIds.includes(fiberId)).map((xc) => xc.reference);
+    if (
+      removedFib &&
+      cutCircuits.length > 0 &&
+      !window.confirm(
+        `Débrancher ${removedFib.code} interrompt le circuit ${cutCircuits.join(', ')}. Continuer ?`
+      )
+    ) {
+      return;
+    }
     const removedIds = [fiberId, ...(removedFib ? rocadeStrandsReleasedBy(site, removedFib) : [])];
     setSite((prev) => {
       const updatedFibers = prev.fibers.filter((f) => !removedIds.includes(f.id));
@@ -690,14 +711,11 @@ export default function App() {
     });
     setInspectedPort3D(null);
     if (removedFib) {
-      const circuits = site.crossConnects
-        .filter((xc) => xc.fiberIds.includes(fiberId))
-        .map((xc) => xc.reference);
       setPatchingBannerMsg({
         text: `${removedFib.code} débranché : ses deux extrémités sont libres.${
-          circuits.length ? ` Le circuit ${circuits.join(', ')} est interrompu.` : ''
-        } Ctrl+Z pour annuler.`,
-        tone: circuits.length ? 'warning' : 'success',
+          cutCircuits.length ? ` Le circuit ${cutCircuits.join(', ')} est interrompu.` : ''
+        } ${UNDO_HINT}`,
+        tone: cutCircuits.length ? 'warning' : 'success',
       });
     }
   };
@@ -842,8 +860,8 @@ export default function App() {
     }));
   };
 
-  const handleFocusRack3D = (rackId: string, side: 'front' | 'rear') => {
-    setRackFocusRequest({ rackId, side, timestamp: Date.now() });
+  const handleFocusRack3D = (rackId: string, side: 'front' | 'rear', rightInsetPx?: number) => {
+    setRackFocusRequest({ rackId, side, timestamp: Date.now(), rightInsetPx });
   };
 
   // Depuis la recherche ou le tableau de bord : sélectionne l'élément, ouvre sa fiche
@@ -860,7 +878,8 @@ export default function App() {
     handleSelectEntity(entity);
     const equipmentId = entity.kind === 'equipment' ? entity.id : entity.kind === 'port' ? entity.equipmentId : undefined;
     const rackId = site.equipments.find((eq) => eq.id === equipmentId)?.rackId;
-    if (rackId) handleFocusRack3D(rackId, 'front');
+    // L'éditeur (460 px au plus) s'ouvre à droite par-dessus la scène
+    if (rackId) handleFocusRack3D(rackId, 'front', Math.min(window.innerWidth, 460));
     else if (entity.kind === 'fiber' || entity.kind === 'pathway') setCameraPreset('site_overview');
   };
 
@@ -1206,7 +1225,15 @@ export default function App() {
             </span>
           </button>
         ) : (
-        <div className="pointer-events-auto absolute top-4 left-6 z-20 bg-slate-900/95 border border-slate-800 rounded-xl px-4 py-3 shadow-xl max-w-xl space-y-2">
+        <div
+          className={`pointer-events-auto absolute left-2 right-2 md:left-6 md:right-auto z-20 bg-slate-900/95 border border-slate-800 rounded-xl px-4 py-3 shadow-xl max-w-xl space-y-2 ${
+            // Téléphone, en brassage ou sur une fiche de port : le panneau descend en bas de l'écran
+            // pour laisser voir le haut de la baie, où sont les tiroirs
+            isPatchingMode || inspectedPort3D
+              ? 'bottom-12 max-h-[45vh] overflow-y-auto md:bottom-auto md:top-4 md:max-h-none md:overflow-visible'
+              : 'top-4'
+          }`}
+        >
           {panels.info && (
           <>
           <button
@@ -1447,6 +1474,22 @@ export default function App() {
                 </div>
               </div>
 
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <span className="text-slate-400">Jarretière :</span>
+                {(['Bi-Fibre (2FO Duplex)', 'Mono-Fibre (1FO Simplex)'] as const).map((p) => (
+                  <button
+                    key={p}
+                    onClick={() => setPatchPolarity(p)}
+                    className={`px-2 py-0.5 rounded border ${
+                      patchPolarity === p
+                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-200'
+                        : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {p === 'Bi-Fibre (2FO Duplex)' ? 'Bi-fibre (2 FO)' : 'Mono-fibre (1 FO)'}
+                  </button>
+                ))}
+              </div>
               <div className="text-[11px] text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
                 {patchingDraftSource ? (
                   <>
@@ -1457,7 +1500,7 @@ export default function App() {
                       <span className="inline-block w-2 h-2 rounded-sm bg-green-500 mr-1" />arrivée possible
                     </span>
                     <span>
-                      <span className="inline-block w-2 h-2 rounded-sm bg-slate-700 mr-1" />impossible (survolez pour savoir
+                      <span className="inline-block w-2 h-2 rounded-sm bg-slate-700 mr-1" />impossible ({IS_TOUCH ? 'touchez' : 'survolez'}-le pour savoir
                       pourquoi)
                     </span>
                   </>
@@ -1473,7 +1516,7 @@ export default function App() {
                 )}
                 <span className="text-slate-500">
                   Jarretière dans la salle (25 m au plus). Pour changer de salle, branchez sur un tiroir de rocade : la
-                  rocade prolonge d&apos;office. Échap pour quitter.
+                  rocade prolonge d&apos;office.{IS_TOUCH ? '' : ' Échap pour quitter.'}
                 </span>
               </div>
             </div>
@@ -1888,6 +1931,7 @@ export default function App() {
         {activeOverlay === 'editor' && (
           <EntityEditorDrawer
             site={site}
+            onRemoveFiber={handleRemoveFiber}
             selectedEntity={selectedEntity}
             onSelectEntity={setSelectedEntity}
             onUpdateSite={(updater) =>
@@ -1905,7 +1949,8 @@ export default function App() {
             }}
             onStartPatchFromPort={(equipmentId, portId) => {
               // Mêmes contrôles qu'en 3D : un port en défaut, réservé ou plein est refusé
-              if (startPatchFrom({ equipmentId, portId })) setActiveOverlay('patching');
+              // Petit écran : l'atelier recouvrirait toute la scène, on brasse directement en 3D
+              if (startPatchFrom({ equipmentId, portId })) setActiveOverlay(window.innerWidth >= 1024 ? 'patching' : 'none');
             }}
             onClose={() => setActiveOverlay('none')}
           />

@@ -107,6 +107,33 @@ export function rocadePortState(
   return { state: sides === 2 ? 'complete' : sides === 1 ? 'half' : 'idle', peer };
 }
 
+// Longueur d'une nouvelle rocade : la scène 3D est une maquette resserrée, une estimation
+// géométrique sous-estime donc les rocades. On reprend la longueur déclarée d'une rocade qui
+// relie déjà les deux mêmes salles par le même passage (aérien ou sous faux plancher).
+export function existingTrunkLength(
+  site: TelecomSite,
+  equipmentIdA: string,
+  equipmentIdB: string,
+  underfloor: boolean
+): number | null {
+  const roomOf = (equipmentId: string) => {
+    const rackId = site.equipments.find((e) => e.id === equipmentId)?.rackId;
+    return site.racks.find((r) => r.id === rackId)?.roomId;
+  };
+  const rooms = [roomOf(equipmentIdA), roomOf(equipmentIdB)].sort().join('|');
+  const isUnderfloor = (f: FiberConnection) =>
+    f.pathwayIds.some((id) => site.pathways.find((p) => p.id === id)?.type === 'underfloor_tray');
+  const lengths = site.fibers
+    .filter(
+      (f) =>
+        f.kind === 'trunk_cable' &&
+        isUnderfloor(f) === underfloor &&
+        [roomOf(f.sourceEquipmentId), roomOf(f.targetEquipmentId)].sort().join('|') === rooms
+    )
+    .map((f) => f.lengthMeters);
+  return lengths.length > 0 ? Math.max(...lengths) : null;
+}
+
 // Longueur estimée d'une jarretière entre deux ports (par les chemins de câbles aériens)
 function jumperLength(site: TelecomSite, src: PortEnd, dst: PortEnd, kind: PatchKind): number | null {
   if (!src.rack || !dst.rack) return null;

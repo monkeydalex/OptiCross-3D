@@ -5,6 +5,7 @@ import {
   checkPatch,
   checkPatchSource,
   checkTrunkInstall,
+  existingTrunkLength,
   rocadePortState,
   rocadeStrandsFor,
   rocadeStrandsReleasedBy,
@@ -156,6 +157,14 @@ describe('pose d’une nouvelle rocade (atelier)', () => {
     expect(
       checkTrunkInstall(withoutFirstTrunk, portNumbered('eq-op-tiroir-24fo', 2), portNumbered('eq-mmr-tiroir-op-24fo', 2))
     ).toEqual({ ok: true, kind: 'trunk_cable' });
+  });
+
+  test('longueur reprise d’une rocade existante entre les mêmes salles et par le même passage', () => {
+    expect(existingTrunkLength(site, 'eq-op-tiroir-24fo', 'eq-mmr-tiroir-op-24fo', false)).toBe(45);
+    const underfloor = existingTrunkLength(site, 'eq-op-tiroir-24fo', 'eq-mmr-tiroir-op-24fo', true);
+    expect(underfloor).not.toBeNull();
+    expect(underfloor).not.toBe(45);
+    expect(existingTrunkLength(site, 'eq-op-tiroir-24fo', 'eq-op-swag', false)).toBeNull();
   });
 
   test('numéros de port différents : refusée', () => {

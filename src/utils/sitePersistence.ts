@@ -1,4 +1,5 @@
 import type { TelecomSite } from '../types/telecom';
+import { createHistory, type History } from './history';
 
 // Sauvegarde du site : automatique dans le navigateur, et en fichier JSON (export / import).
 // Le fichier est enveloppé avec un format et une version pour pouvoir le faire évoluer.
@@ -159,4 +160,61 @@ export function downloadSiteFile(site: TelecomSite): void {
     .slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+// ---------------------------------------------------------------------------
+// Historique Annuler / Rétablir, gardé pour l'onglet (sessionStorage) : il survit au
+// rechargement de la page. Il n'est repris que s'il correspond au site rechargé.
+// ---------------------------------------------------------------------------
+const HISTORY_STORAGE_KEY = 'opticross3d.history';
+const HISTORY_PERSISTED_STEPS = 15;
+
+// Empreinte d'un état du site, pour vérifier que l'historique enregistré part bien de lui
+function fingerprint(site: TelecomSite): string {
+  const text = JSON.stringify(site);
+  let hash = 5381;
+  for (let i = 0; i < text.length; i++) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0;
+  return `${text.length}:${hash}`;
+}
+
+export function encodeHistory(history: History<TelecomSite>, current: TelecomSite): string {
+  return JSON.stringify({
+    current: fingerprint(current),
+    past: history.past.slice(-HISTORY_PERSISTED_STEPS),
+    future: history.future.slice(0, HISTORY_PERSISTED_STEPS),
+  });
+}
+
+export function decodeHistory(text: string, current: TelecomSite): History<TelecomSite> {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return createHistory<TelecomSite>();
+  }
+  if (!isObj(data) || data.current !== fingerprint(current)) return createHistory<TelecomSite>();
+  const sites = (value: unknown): TelecomSite[] | null =>
+    Array.isArray(value) && value.every((s) => findSiteError(s) === null) ? (value as TelecomSite[]) : null;
+  const past = sites(data.past);
+  const future = sites(data.future);
+  return past && future ? { past, future } : createHistory<TelecomSite>();
+}
+
+export function loadHistoryFromSession(current: TelecomSite): History<TelecomSite> {
+  try {
+    const text = sessionStorage.getItem(HISTORY_STORAGE_KEY);
+    return text ? decodeHistory(text, current) : createHistory<TelecomSite>();
+  } catch (err) {
+    console.warn('Historique d’annulation inaccessible :', err);
+    return createHistory<TelecomSite>();
+  }
+}
+
+export function saveHistoryToSession(history: History<TelecomSite>, current: TelecomSite): void {
+  try {
+    sessionStorage.setItem(HISTORY_STORAGE_KEY, encodeHistory(history, current));
+  } catch (err) {
+    // Quota dépassé : l'historique reste utilisable, il ne survivra simplement pas au rechargement
+    console.warn('Historique d’annulation non conservé :', err);
+  }
 }

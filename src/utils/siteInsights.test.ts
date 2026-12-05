@@ -104,6 +104,10 @@ describe('recherche globale', () => {
     expect(searchSite(site, 'xc-bifibre')[0]?.entity.kind).toBe('cross_connect');
   });
 
+  test('le port exact passe avant celui d’un tiroir au nom proche', () => {
+    expect(searchSite(site, 'TIROIR-CLI-12FO - Port 05')[0]?.title).toBe('TIROIR-CLI-12FO · Port 05');
+  });
+
   test('une recherche vide ne renvoie rien', () => {
     expect(searchSite(site, '   ')).toEqual([]);
   });

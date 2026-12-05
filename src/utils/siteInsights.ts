@@ -445,6 +445,9 @@ const normalize = (text: string) =>
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase();
 
+// Pour classer : ni accents, ni casse, ni ponctuation (« TIROIR-CLI-12FO - Port 05 » = « tiroir cli 12fo port 05 »)
+const compact = (text: string) => normalize(text).replace(/[^a-z0-9]+/g, ' ').trim();
+
 export function searchSite(site: TelecomSite, query: string, limit = 12): SearchResult[] {
   const terms = normalize(query).split(/\s+/).filter(Boolean);
   if (terms.length === 0) return [];
@@ -453,8 +456,8 @@ export function searchSite(site: TelecomSite, query: string, limit = 12): Search
   const consider = (fields: string[], code: string, build: Omit<SearchResult, 'score'>) => {
     const haystack = normalize(fields.join(' '));
     if (!terms.every((t) => haystack.includes(t))) return;
-    const nCode = normalize(code);
-    const q = terms.join(' ');
+    const nCode = compact(code);
+    const q = compact(query);
     const score = nCode === q ? 0 : nCode.startsWith(q) ? 1 : nCode.includes(q) ? 2 : 3;
     results.push({ ...build, score });
   };
@@ -486,7 +489,7 @@ export function searchSite(site: TelecomSite, query: string, limit = 12): Search
       rackId: eq.rackId,
     });
     for (const port of eq.ports) {
-      consider([port.id, `${eq.code} ${port.label}`], port.id, {
+      consider([port.id, `${eq.code} ${port.label}`], `${eq.code} ${port.label}`, {
         entity: { kind: 'port', id: port.id, equipmentId: eq.id },
         kindLabel: 'Port',
         title: `${eq.code} · ${port.label}`,

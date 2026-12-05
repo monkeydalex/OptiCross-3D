@@ -1,5 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import { IS_TOUCH, UNDO_SENTENCE } from '../utils/touch';
 
 // Aide pour un utilisateur qui ne connaît ni l'application ni le métier de la fibre optique.
 // S'ouvre à la première visite, puis à tout moment avec le bouton « ? » ou la touche « ? ».
@@ -138,15 +139,19 @@ export const HelpModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
         <ol className="list-decimal pl-5 space-y-1">
           <li>Choisissez un parcours dans « Scénario », en bas : il s&apos;illumine dans la scène.</li>
           <li>Faites tourner la vue (clic gauche + glisser) et double-cliquez sur une baie pour vous en approcher.</li>
-          <li>Survolez un élément pour lire sa fiche ; cliquez dessus pour la modifier dans l&apos;éditeur.</li>
+          <li>
+            {IS_TOUCH
+              ? 'Touchez un élément pour ouvrir sa fiche dans l’éditeur.'
+              : 'Survolez un élément pour lire sa fiche ; cliquez dessus pour la modifier dans l’éditeur.'}
+          </li>
           <li>Pour poser ou retirer un câble, ouvrez « Brassage » dans le menu du haut : un mode d&apos;emploi y est intégré.</li>
           <li>
-            Directement en 3D : cliquez sur un port pour ouvrir sa fiche (jarretière branchée devant, rocade
+            Directement en 3D : {IS_TOUCH ? 'touchez' : 'cliquez sur'} un port pour ouvrir sa fiche (jarretière branchée devant, rocade
             derrière, « Débrancher », « Brancher depuis ce port », « Voir l&apos;autre bout »). Une fois le départ
-            choisi, les ports où l&apos;on peut arriver s&apos;allument en vert ; les autres restent gris et leur
-            infobulle dit pourquoi. Une jarretière reste dans la salle (25 m au plus). Pour changer de salle, on la
+            choisi, les ports où l&apos;on peut arriver s&apos;allument en vert ; les autres restent gris, et
+            {IS_TOUCH ? ' en toucher un' : ' son infobulle'} dit pourquoi. Une jarretière reste dans la salle (25 m au plus). Pour changer de salle, on la
             branche sur un tiroir de rocade : la rocade, déjà posée, prolonge d&apos;office la liaison jusqu&apos;au
-            même numéro de port dans l&apos;autre baie. Ctrl+Z annule.
+            même numéro de port dans l&apos;autre baie. {UNDO_SENTENCE}
           </li>
           <li>
             Votre travail est enregistré automatiquement dans ce navigateur. « Fichier &amp; Export » permet de
@@ -195,7 +200,7 @@ export const HelpModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
         </dl>
       </Section>
 
-      <Section title="Souris et clavier">
+      <Section title={IS_TOUCH ? 'Avec une souris et un clavier' : 'Souris et clavier'}>
         <table className="w-full text-left text-xs">
           <tbody>
             {SHORTCUTS.map(([keys, action]) => (
