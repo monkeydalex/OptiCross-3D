@@ -15,7 +15,7 @@ import {
   FiberConnection,
 } from '../types/telecom';
 import { CROSS_CONNECT_HEX, fiberZoneHex } from '../utils/fiberColors';
-import { checkPatch, checkPatchSource, PATCH_KIND_LABELS, type PatchCheck } from '../utils/patchRules';
+import { checkPatch, checkPatchSource, PATCH_KIND_LABELS, rocadePortState, type PatchCheck } from '../utils/patchRules';
 import {
   findPathwayChain,
   isUnderfloorPathway,
@@ -1618,6 +1618,8 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
             connectedFib ? `devant : ${connectedFib.code}` : null,
             rearFib ? `derrière : ${rearFib.code}` : null,
           ].filter(Boolean);
+          const rocade =
+            eq.category === 'patch_panel' ? rocadePortState(site, { equipmentId: eq.id, portId: port.id }) : null;
           const tip = isPatchDraftSource
             ? {
                 badge: 'PORT DE DÉPART',
@@ -1634,6 +1636,20 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
               }
             : patchCheck
             ? { badge: 'DÉPART POSSIBLE', color: '#38bdf8', meta: 'Cliquez pour choisir ce port comme départ.' }
+            : port.status !== 'fault' && rocade && rocade.state !== 'idle'
+            ? rocade.state === 'complete'
+              ? {
+                  badge: 'ROUTE OPTIQUE COMPLÈTE',
+                  color: '#22c55e',
+                  meta: `Jarretière des deux côtés de la rocade, jusqu'à ${rocade.peer.eq.code} ${rocade.peer.port.label}. Cliquez pour ouvrir la fiche du port.`,
+                }
+              : {
+                  badge: 'ROCADE À MOITIÉ BRANCHÉE',
+                  color: '#f59e0b',
+                  meta: `Jarretière d'un seul côté : ${
+                    port.connectedFiberId ? `l'autre bout (${rocade.peer.eq.code} ${rocade.peer.port.label}) attend la sienne` : `branchée de l'autre côté, sur ${rocade.peer.eq.code} ${rocade.peer.port.label}`
+                  }. Cliquez pour ouvrir la fiche du port.`,
+                }
             : {
                 badge: port.status === 'fault' ? 'PORT EN DÉFAUT' : usage.length ? 'PORT OCCUPÉ' : 'PORT LIBRE',
                 color: port.status === 'fault' ? '#f43f5e' : usage.length ? '#f59e0b' : '#94a3b8',
@@ -1815,10 +1831,17 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     );
     const rackOfEquipment = new Map(site.equipments.map((eq) => [eq.id, eq.rackId]));
     const fibersByPathway = new Map<string, string[]>();
+    // Les brins d'une même rocade (un enregistrement par port utilisé) forment un seul câble :
+    // ils partagent la même file dans le chemin de câbles au lieu de s'aligner côte à côte.
+    const laneKey = (f: FiberConnection) =>
+      f.kind === 'trunk_cable' ? `trunk:${[f.sourceEquipmentId, f.targetEquipmentId].sort().join('|')}` : f.id;
     site.fibers.forEach((f) => {
       // Une jarretière dans une même baie reste dans la goulotte de la baie
       if (rackOfEquipment.get(f.sourceEquipmentId) === rackOfEquipment.get(f.targetEquipmentId)) return;
-      f.pathwayIds.forEach((pid) => fibersByPathway.set(pid, [...(fibersByPathway.get(pid) ?? []), f.id]));
+      f.pathwayIds.forEach((pid) => {
+        const users = fibersByPathway.get(pid) ?? [];
+        if (!users.includes(laneKey(f))) fibersByPathway.set(pid, [...users, laneKey(f)]);
+      });
     });
     const cableRadius = (f: FiberConnection) => (f.kind === 'trunk_cable' ? 0.045 : 0.03);
     const lanesFor = (f: FiberConnection) => {
@@ -1828,7 +1851,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         const pw = routedPathways.get(pid);
         if (!pw) return;
         lanes.set(pid, {
-          lateral: laneForIndex(users.indexOf(f.id), users.length, pw.widthCm / 100, cableRadius(f)),
+          lateral: laneForIndex(users.indexOf(laneKey(f)), users.length, pw.widthCm / 100, cableRadius(f)),
           lift: 0,
         });
       });

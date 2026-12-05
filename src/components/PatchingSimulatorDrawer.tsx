@@ -24,7 +24,7 @@ import {
 import { calculateSegmentLossDb } from '../utils/opticalCalculations';
 import { trunkJacketHex } from '../utils/fiberColors';
 import { fiberIdOnPortFace, isPortFaceFree } from '../utils/portFaces';
-import { checkPatchEnds } from '../utils/patchRules';
+import { checkPatchEnds, portStatusBlockReason, suggestPatchPair, suggestPatchTarget } from '../utils/patchRules';
 import {
   CablePassage,
   estimateCableLength,
@@ -107,22 +107,37 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
     kind: 'cross_connect_jumper' | 'patch_cord' | 'trunk_cable'
   ) => {
     setCableKind(kind);
-    if (kind === 'cross_connect_jumper') {
-      setSourceEqId('eq-mmr-tiroir-op-24fo');
-      setTargetEqId('eq-mmr-tiroir-cli-12fo');
-      setLengthOverride(null);
-      setSpliceCount(0);
-    } else if (kind === 'patch_cord') {
-      setSourceEqId('eq-op-swag');
-      setTargetEqId('eq-op-tiroir-24fo');
-      setLengthOverride(null);
-      setSpliceCount(0);
-    } else {
-      setSourceEqId('eq-op-tiroir-24fo');
-      setTargetEqId('eq-mmr-tiroir-op-24fo');
-      setTrunkCapacity('24FO');
-      setLengthOverride(null);
-      setSpliceCount(2);
+    setLengthOverride(null);
+    setSpliceCount(kind === 'trunk_cable' ? 2 : 0);
+    // Le départ déjà choisi (en 3D ou dans la grille) est gardé : on propose seulement une
+    // arrivée compatible. Sans départ venu de la 3D, on propose un couple complet.
+    const portOf = (ref: { equipmentId: string; portId: string }) =>
+      site.equipments.find((e) => e.id === ref.equipmentId)?.ports.find((p) => p.id === ref.portId);
+    const applyTarget = (ref: { equipmentId: string; portId: string }) => {
+      setTargetEqId(ref.equipmentId);
+      setTargetPortId(ref.portId);
+      const port = portOf(ref);
+      if (port) setConnectorB(port.connector);
+    };
+    const currentSource = { equipmentId: sourceEqId, portId: sourcePortId };
+    const target = suggestPatchTarget(site, currentSource, kind);
+    if (target) {
+      applyTarget(target);
+    } else if (!patchingDraftSource) {
+      const pair = suggestPatchPair(site, kind);
+      if (pair) {
+        setSourceEqId(pair.source.equipmentId);
+        setSourcePortId(pair.source.portId);
+        const port = portOf(pair.source);
+        if (port) setConnectorA(port.connector);
+        applyTarget(pair.target);
+      }
+    }
+    if (kind === 'trunk_cable') {
+      const capacity =
+        site.equipments.find((e) => e.id === sourceEqId)?.trunkCapacity ??
+        site.equipments.find((e) => e.id === target?.equipmentId)?.trunkCapacity;
+      if (capacity) setTrunkCapacity(capacity);
     }
   };
 
@@ -175,7 +190,13 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
 
   // Strict Telecom & Port Occupancy Validation Rules:
   let ruleValidationError: string | null = null;
-  if (selectedSourcePort && sourceConnectedFiber) {
+  // Un port en défaut ou réservé passe avant toute autre règle : c'est lui qu'il faut changer
+  const statusError =
+    (selectedSourcePort && portStatusBlockReason(sourceEq, selectedSourcePort)) ||
+    (selectedTargetPort && portStatusBlockReason(targetEq, selectedTargetPort));
+  if (statusError) {
+    ruleValidationError = statusError;
+  } else if (selectedSourcePort && sourceConnectedFiber) {
     ruleValidationError = `Port de Départ occupé : ${sourceEq.code} ${selectedSourcePort.label} est déjà relié par "${sourceConnectedFiber?.code || 'une fibre'}". Cliquez sur "Débrancher ce port" ou choisissez un port libre (vert).`;
   } else if (selectedTargetPort && targetConnectedFiber) {
     ruleValidationError = `Port d'Arrivée occupé : ${targetEq.code} ${selectedTargetPort.label} est déjà relié par "${targetConnectedFiber?.code || 'une fibre'}". Cliquez sur "Débrancher ce port" ou choisissez un port libre (vert).`;
@@ -410,8 +431,8 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
         <div className="text-xs text-slate-300">
           <span className="font-semibold text-slate-100">Sélection Directe en 3D :</span>{' '}
           {isPatchingMode
-            ? 'Les ports LIBRES brillent en vert/cyan dans la scène 3D.'
-            : 'Activez pour cliquer sur les ports directement en 3D.'}
+            ? 'en 3D, bleu = départ possible, vert = arrivée possible, gris = impossible (survolez pour la raison).'
+            : 'activez pour brancher en cliquant directement sur les ports de la scène.'}
         </div>
         <button
           onClick={() => onTogglePatchingMode(!isPatchingMode)}
@@ -453,7 +474,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                     Choisir le Port de Départ Libre (Extrémité A)
                   </div>
                   <p className="text-slate-400 text-[11px] leading-snug mt-0.5">
-                    Cliquez sur un port <strong className="text-emerald-400">LIBRE</strong> sur le bandeau de ports ci-dessous (ou directement sur un port en 3D). Il s&apos;allume en <strong className="text-rose-400">Rose (Départ A)</strong>.
+                    Cliquez sur un port <strong className="text-emerald-400">libre</strong> dans la grille ci-dessous, ou en 3D sur un port <strong className="text-sky-400">bleu</strong> (en dehors du brassage, cliquez le port puis « Brancher depuis ce port »). Il s&apos;allume en <strong className="text-rose-400">rose</strong>. Les ports en défaut ou réservés ne peuvent pas servir.
                   </p>
                 </div>
               </div>
@@ -467,7 +488,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                     Choisir le Port d&apos;Arrivée Libre (Extrémité B) &amp; Poser
                   </div>
                   <p className="text-slate-400 text-[11px] leading-snug mt-0.5">
-                    Sélectionnez un second port <strong className="text-emerald-400">LIBRE</strong> (même salle = <strong>Jarretière</strong>, vers MMR = <strong>Câble Rocade 24FO/12FO</strong>). Les ports déjà occupés sont protégés contre les erreurs.
+                    En 3D, seuls les ports <strong className="text-emerald-400">verts</strong> acceptent le câble : le type se déduit des deux ports (même salle = <strong>jarretière</strong> de 25 m au plus, deux baies de la MMR = <strong>cross-connect</strong>). Pour changer de salle, branchez la jarretière sur un <strong>tiroir de rocade</strong> : la rocade prolonge d&apos;office jusqu&apos;au même numéro de port dans l&apos;autre baie. Ici, choisissez le type puis l&apos;arrivée : une arrivée compatible est proposée. Toute erreur est refusée avec sa raison.
                   </p>
                 </div>
               </div>
@@ -481,7 +502,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                     Retirer / Débrancher proprement un Port Connecté
                   </div>
                   <p className="text-slate-400 text-[11px] leading-snug mt-0.5">
-                    Cliquez sur n&apos;importe quel port <strong className="text-amber-400">OCCUPÉ</strong> (en 3D ou dans la grille ci-dessous) puis cliquez sur le bouton rouge <strong className="text-rose-400">« Débrancher ce port »</strong> pour retirer proprement la fibre et libérer les 2 ports.
+                    En 3D, cliquez le port <strong className="text-amber-400">occupé</strong> : sa fiche montre la jarretière branchée devant, avec <strong className="text-rose-400">« Débrancher »</strong>, et la rocade fixe derrière, avec « Voir l&apos;autre bout ». Dans la grille ci-dessous, choisissez le port puis <strong className="text-rose-400">« Débrancher ce port »</strong>, ou utilisez la liste « Liaisons connectées ». Ctrl+Z annule.
                   </p>
                 </div>
               </div>
@@ -558,7 +579,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Câble structuré inter-salles raccordé à l&apos;arrière des tiroirs (Baie Opérateur → MMR ou Baie Client → MMR).
+                  Poser une nouvelle rocade entre deux tiroirs qui n&apos;en ont pas encore (une salle → MMR), port n vers port n. Pour utiliser une rocade existante, branchez simplement une jarretière sur son tiroir.
                 </p>
               </button>
             </div>
@@ -650,7 +671,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
               {site.equipments.map((eq) => {
                 const rk = site.racks.find((r) => r.id === eq.rackId);
                 const rm = site.rooms.find((room) => room.id === rk?.roomId);
-                const freeCnt = eq.ports.filter((p) => isPortFaceFree(eq, p, cableKind)).length;
+                const freeCnt = eq.ports.filter((p) => isPortFaceFree(eq, p, cableKind) && !portStatusBlockReason(eq, p)).length;
                 return (
                   <option key={eq.id} value={eq.id}>
                     [{rm?.code} · {rk?.code}] {eq.name} ({freeCnt} ports libres)
@@ -667,13 +688,15 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">
                   <strong className="text-emerald-400">Vert = Libre</strong> ·{' '}
-                  <strong className="text-amber-400">Ambre = Occupé</strong>
+                  <strong className="text-amber-400">Ambre = Occupé</strong> ·{' '}
+                  <strong className="text-rose-400">Rouge = Défaut / Réservé</strong>
                 </span>
               </div>
               <div className="grid grid-cols-6 gap-1.5">
                 {sourceEq.ports.map((p) => {
                   const isSelected = p.id === sourcePortId;
                   const isOccupied = !isPortFaceFree(sourceEq, p, cableKind);
+                  const blockedLabel = p.status === 'fault' ? 'Défaut' : p.status === 'reserved' ? 'Réservé' : null;
                   return (
                     <button
                       key={p.id}
@@ -681,13 +704,15 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                       onClick={() => {
                         setSourcePortId(p.id);
                         setConnectorA(p.connector);
-                        if (!isOccupied) {
+                        if (!isOccupied && !blockedLabel) {
                           onSetDraftSource({ equipmentId: sourceEq.id, portId: p.id });
                         }
                       }}
                       className={`py-1.5 px-1 rounded border text-center transition-all ${
                         isSelected
                           ? 'bg-rose-500/25 border-rose-400 text-white ring-1 ring-rose-400'
+                          : blockedLabel
+                          ? 'bg-slate-900 border-rose-900/60 text-rose-400/80'
                           : isOccupied
                           ? 'bg-amber-950/50 border-amber-500/50 text-amber-300 hover:border-amber-400'
                           : 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/50'
@@ -697,7 +722,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                         P{String(p.number).padStart(2, '0')}
                       </div>
                       <div className="text-[9px] font-mono uppercase">
-                        {isOccupied ? 'Occupé' : 'Libre'}
+                        {blockedLabel ?? (isOccupied ? 'Occupé' : 'Libre')}
                       </div>
                     </button>
                   );
@@ -749,7 +774,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
               {site.equipments.map((eq) => {
                 const rk = site.racks.find((r) => r.id === eq.rackId);
                 const rm = site.rooms.find((room) => room.id === rk?.roomId);
-                const freeCnt = eq.ports.filter((p) => isPortFaceFree(eq, p, cableKind)).length;
+                const freeCnt = eq.ports.filter((p) => isPortFaceFree(eq, p, cableKind) && !portStatusBlockReason(eq, p)).length;
                 return (
                   <option key={eq.id} value={eq.id}>
                     [{rm?.code} · {rk?.code}] {eq.name} ({freeCnt} ports libres)
@@ -773,6 +798,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                   const isSelected = p.id === targetPortId;
                   const isOccupied = !isPortFaceFree(targetEq, p, cableKind);
                   const isSameAsSource = p.id === sourcePortId;
+                  const blockedLabel = p.status === 'fault' ? 'Défaut' : p.status === 'reserved' ? 'Réservé' : null;
                   return (
                     <button
                       key={p.id}
@@ -787,6 +813,8 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                           ? 'bg-slate-900 border-slate-800 text-slate-600 cursor-not-allowed'
                           : isSelected
                           ? 'bg-emerald-500/25 border-emerald-400 text-white ring-1 ring-emerald-400'
+                          : blockedLabel
+                          ? 'bg-slate-900 border-rose-900/60 text-rose-400/80'
                           : isOccupied
                           ? 'bg-amber-950/50 border-amber-500/50 text-amber-300 hover:border-amber-400'
                           : 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/50'
@@ -796,7 +824,7 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
                         P{String(p.number).padStart(2, '0')}
                       </div>
                       <div className="text-[9px] font-mono uppercase">
-                        {isSameAsSource ? 'Départ' : isOccupied ? 'Occupé' : 'Libre'}
+                        {isSameAsSource ? 'Départ' : blockedLabel ?? (isOccupied ? 'Occupé' : 'Libre')}
                       </div>
                     </button>
                   );

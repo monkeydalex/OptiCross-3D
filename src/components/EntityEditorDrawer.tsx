@@ -1212,7 +1212,7 @@ export const EntityEditorDrawer: React.FC<EntityEditorDrawerProps> = ({
                 onClick={() => onStartPatchFromPort(portParentEq.id, portObj.id)}
                 className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-100 font-medium text-xs rounded-lg border border-slate-700 transition-colors"
               >
-                Brasser une Nouvelle Jarretière OS2 depuis ce Port →
+                Brancher depuis ce port →
               </button>
             </div>
           </div>

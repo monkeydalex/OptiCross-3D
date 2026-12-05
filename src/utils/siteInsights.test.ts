@@ -44,6 +44,8 @@ describe('rocades', () => {
     const bi = byCode('CABLE-24FO-OP-MMR');
     expect(bi.strands.filter((s) => s.used).map((s) => s.number)).toEqual([1, 2]);
     expect(bi.strands[0].circuitReference).toBe('XC-BIFIBRE-001');
+    expect(bi.strands[0].patchedEnds).toBe(2);
+    expect(bi.completeCount).toBe(2);
     const mono = byCode('CABLE-24FO-OP2-MMR');
     expect(mono.usedCount).toBe(1);
     expect(mono.underfloor).toBe(true);

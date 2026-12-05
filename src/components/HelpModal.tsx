@@ -10,7 +10,7 @@ const GLOSSARY: [string, string][] = [
   ['Baie', "Armoire métallique standard où l'on range les équipements, empilés par unités « U » (1U = 4,45 cm, une baie fait 42U)."],
   ['Tiroir optique', "Boîtier rangé dans une baie où arrivent les fibres. Il a deux faces : l'avant pour brancher les jarretières, l'arrière où arrive la rocade."],
   ['Jarretière', 'Cordon de fibre court et souple qui relie deux ports dans une même salle, en façade des baies.'],
-  ['Rocade', "Gros câble de plusieurs fibres posé entre deux salles, raccordé à l'arrière des tiroirs."],
+  ['Rocade', "Gros câble de plusieurs fibres posé entre deux salles, raccordé à l'arrière des tiroirs, port à port : le port 03 d'un tiroir arrive sur le port 03 du tiroir de l'autre salle."],
   ['Salle MMR', "« Meet-Me Room », la salle de rencontre : salle neutre, réservée à l'hébergeur, où l'on relie un opérateur et un client."],
   ['Cross-connect', "La jarretière posée en salle MMR qui relie la baie de l'opérateur à celle du client. C'est ce que le client commande à l'hébergeur."],
   ['Mono-fibre / Bi-fibre', 'Bi-fibre : deux fibres, une par sens de transmission. Mono-fibre : une seule fibre pour les deux sens.'],
@@ -141,10 +141,12 @@ export const HelpModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
           <li>Survolez un élément pour lire sa fiche ; cliquez dessus pour la modifier dans l&apos;éditeur.</li>
           <li>Pour poser ou retirer un câble, ouvrez « Brassage » dans le menu du haut : un mode d&apos;emploi y est intégré.</li>
           <li>
-            Directement en 3D : cliquez sur un port pour ouvrir sa fiche (ce qui est branché devant et derrière,
-            « Débrancher », « Brancher depuis ce port »). Une fois le départ choisi, les ports où l&apos;on peut
-            arriver s&apos;allument en vert ; les autres restent gris et leur infobulle dit pourquoi. Le type de câble
-            (jarretière, cross-connect ou rocade) se déduit des deux ports. Ctrl+Z annule.
+            Directement en 3D : cliquez sur un port pour ouvrir sa fiche (jarretière branchée devant, rocade
+            derrière, « Débrancher », « Brancher depuis ce port », « Voir l&apos;autre bout »). Une fois le départ
+            choisi, les ports où l&apos;on peut arriver s&apos;allument en vert ; les autres restent gris et leur
+            infobulle dit pourquoi. Une jarretière reste dans la salle (25 m au plus). Pour changer de salle, on la
+            branche sur un tiroir de rocade : la rocade, déjà posée, prolonge d&apos;office la liaison jusqu&apos;au
+            même numéro de port dans l&apos;autre baie. Ctrl+Z annule.
           </li>
           <li>
             Votre travail est enregistré automatiquement dans ce navigateur. « Fichier &amp; Export » permet de

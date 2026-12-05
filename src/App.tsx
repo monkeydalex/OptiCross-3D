@@ -70,7 +70,17 @@ import { HelpModal } from './components/HelpModal';
 import { SiteDashboardModal } from './components/SiteDashboardModal';
 import { GlobalSearch } from './components/GlobalSearch';
 import { trunkJacketHex } from './utils/fiberColors';
-import { checkPatch, checkPatchSource, PATCH_KIND_LABELS, portStatusBlockReason } from './utils/patchRules';
+import {
+  checkPatch,
+  checkPatchSource,
+  PATCH_KIND_LABELS,
+  portStatusBlockReason,
+  ROCADE_STATE_LABELS,
+  rocadePortState,
+  rocadeStrandsFor,
+  rocadeStrandsReleasedBy,
+  trunkPeerPort,
+} from './utils/patchRules';
 import { estimateCableLength, suggestPathwayIds } from './utils/cableRouting';
 import {
   clearSavedSite,
@@ -401,22 +411,21 @@ export default function App() {
     return eq && port ? `${eq.code} ${port.label}` : ref.portId;
   };
 
-  const startPatchFrom = (ref: { equipmentId: string; portId: string }, rear = false) => {
+  // Renvoie false (avec la raison affichée) si le port ne peut pas servir de départ
+  const startPatchFrom = (ref: { equipmentId: string; portId: string }): boolean => {
     const check = checkPatchSource(site, ref);
     if (!check.ok) {
       setPatchingBannerMsg({ text: check.reason, tone: 'warning' });
-      return;
+      return false;
     }
     setInspectedPort3D(null);
     setIsPatchingMode(true);
     setPatchingDraftSource(ref);
     setPatchingBannerMsg({
-      text:
-        rear || check.kind === 'trunk_cable'
-          ? `Départ d'une rocade à l'arrière de ${portDisplayName(ref)}. Cliquez sur un port vert dans une autre salle.`
-          : `Départ : ${portDisplayName(ref)}. Cliquez sur un port vert pour le relier.`,
+      text: `Départ : ${portDisplayName(ref)}. Cliquez sur un port vert de la même salle pour le relier.`,
       tone: 'success',
     });
+    return true;
   };
 
   const handlePortClickForPatching = (equipmentId: string, portId: string) => {
@@ -561,10 +570,20 @@ export default function App() {
 
     // Le brassage direct en 3D crée une liaison indépendante : l'ajouter d'office au
     // cross-connect affiché faussait son parcours et son bilan optique.
+    const strands = rocadeStrandsFor(site, newFiber);
     handleAddFiber(newFiber);
     setPatchingDraftSource(null);
+    const continuation = strands
+      .map((strand) => {
+        const peer = [
+          { equipmentId: strand.sourceEquipmentId, portId: strand.sourcePortId },
+          { equipmentId: strand.targetEquipmentId, portId: strand.targetPortId },
+        ].find((ref) => ref.equipmentId !== srcEq.id && ref.equipmentId !== dstEq.id);
+        return peer ? ` La rocade ${strand.code} prolonge jusqu'à ${portDisplayName(peer)}.` : '';
+      })
+      .join('');
     setPatchingBannerMsg({
-      text: `${PATCH_KIND_LABELS[kind][0].toUpperCase()}${PATCH_KIND_LABELS[kind].slice(1)} ${newFiber.code} posée : ${srcEq.code} ${srcPort.label} → ${dstEq.code} ${dstPort.label}. Ctrl+Z pour annuler. Cliquez sur un port bleu pour un autre branchement.`,
+      text: `${PATCH_KIND_LABELS[kind][0].toUpperCase()}${PATCH_KIND_LABELS[kind].slice(1)} ${newFiber.code} posée : ${srcEq.code} ${srcPort.label} → ${dstEq.code} ${dstPort.label}.${continuation} Ctrl+Z pour annuler.`,
       tone: 'success',
     });
   };
@@ -620,12 +639,15 @@ export default function App() {
     newFiber: FiberConnection,
     attachToCrossConnectId?: string
   ) => {
+    // Jarretière posée sur un tiroir de rocade : la rocade prolonge la liaison, port de même
+    // numéro, jusqu'à l'autre baie (ses brins sont ajoutés avec la jarretière)
+    const added = [newFiber, ...rocadeStrandsFor(site, newFiber)];
     setSite((prev) => {
-      const updatedFibers = [...prev.fibers, newFiber];
+      const updatedFibers = [...prev.fibers, ...added];
       const updatedXcs = attachToCrossConnectId
         ? prev.crossConnects.map((xc) =>
             xc.id === attachToCrossConnectId
-              ? { ...xc, fiberIds: [...xc.fiberIds, newFiber.id] }
+              ? { ...xc, fiberIds: [...xc.fiberIds, ...added.map((f) => f.id)] }
               : xc
           )
         : prev.crossConnects;
@@ -644,7 +666,7 @@ export default function App() {
       // Afficher le parcours que la nouvelle fibre prolonge (ex. jarretière + rocade
       // sur le même port de tiroir), pas seulement la fibre seule
       const chain = traceEndToEndChainFromPortOrFiber(
-        { ...site, fibers: [...site.fibers, newFiber] },
+        { ...site, fibers: [...site.fibers, ...added] },
         newFiber.id
       );
       setCustomTracedFiberIds(chain.length > 0 ? chain : [newFiber.id]);
@@ -653,11 +675,12 @@ export default function App() {
 
   const handleRemoveFiber = (fiberId: string) => {
     const removedFib = site.fibers.find((f) => f.id === fiberId);
+    const removedIds = [fiberId, ...(removedFib ? rocadeStrandsReleasedBy(site, removedFib) : [])];
     setSite((prev) => {
-      const updatedFibers = prev.fibers.filter((f) => f.id !== fiberId);
+      const updatedFibers = prev.fibers.filter((f) => !removedIds.includes(f.id));
       const updatedXcs = prev.crossConnects.map((xc) => ({
         ...xc,
-        fiberIds: xc.fiberIds.filter((id) => id !== fiberId),
+        fiberIds: xc.fiberIds.filter((id) => !removedIds.includes(id)),
       }));
       return syncSitePortStatuses({
         ...prev,
@@ -1263,10 +1286,11 @@ export default function App() {
             if (!eq || !port) return null;
             const isPanel = eq.category === 'patch_panel';
             const fiberById = (id?: string) => (id ? site.fibers.find((f) => f.id === id) : undefined);
-            const faces = [
-              { label: isPanel ? 'Devant' : 'Branchement', fib: fiberById(port.connectedFiberId) },
-              ...(isPanel ? [{ label: 'Derrière', fib: fiberById(port.rearConnectedFiberId) }] : []),
-            ];
+            const faces = [{ label: isPanel ? 'Devant' : 'Branchement', fib: fiberById(port.connectedFiberId) }];
+            // Arrière d'un tiroir : sa rocade, fixe, qui arrive sur le même numéro de port en face
+            const trunkPeer = isPanel ? trunkPeerPort(site, inspectedPort3D) : null;
+            const peerRack = trunkPeer ? site.racks.find((r) => r.id === trunkPeer.eq.rackId) : undefined;
+            const rocadeState = isPanel ? rocadePortState(site, inspectedPort3D)?.state : undefined;
             const statusNote = portStatusBlockReason(eq, port);
             const canStart = checkPatchSource(site, inspectedPort3D).ok;
 
@@ -1327,10 +1351,54 @@ export default function App() {
                     </div>
                   );
                 })}
+                {isPanel && (
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+                    <span className="w-20 shrink-0 text-slate-400">Derrière :</span>
+                    {trunkPeer ? (
+                      <>
+                        <span>
+                          rocade <strong className="text-white font-mono">{trunkPeer.link.cable.code}</strong> →{' '}
+                          <span className="font-mono">
+                            {trunkPeer.eq.code} {trunkPeer.port.label}
+                          </span>{' '}
+                          <span className="text-slate-400">({peerRack?.code})</span>
+                        </span>
+                        <button
+                          onClick={() => {
+                            handleFocusRack3D(trunkPeer.eq.rackId, 'front');
+                            setInspectedPort3D({ equipmentId: trunkPeer.eq.id, portId: trunkPeer.port.id });
+                            setSelectedEntity({ kind: 'port', id: trunkPeer.port.id, equipmentId: trunkPeer.eq.id });
+                          }}
+                          className="ml-auto px-2 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 rounded border border-slate-700"
+                        >
+                          Voir l&apos;autre bout
+                        </button>
+                      </>
+                    ) : (
+                      <span className="text-slate-400">aucune rocade : ce tiroir ne sort pas de la salle</span>
+                    )}
+                  </div>
+                )}
+                {rocadeState && (
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="w-20 shrink-0 text-slate-400">Rocade :</span>
+                    <span
+                      className={`px-2 py-0.5 rounded border font-semibold ${
+                        rocadeState === 'complete'
+                          ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30'
+                          : rocadeState === 'half'
+                          ? 'text-amber-300 bg-amber-500/10 border-amber-500/30'
+                          : 'text-slate-300 bg-slate-800 border-slate-700'
+                      }`}
+                    >
+                      {ROCADE_STATE_LABELS[rocadeState]}
+                    </span>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   {canStart && (
                     <button
-                      onClick={() => startPatchFrom(inspectedPort3D, Boolean(port.connectedFiberId))}
+                      onClick={() => startPatchFrom(inspectedPort3D)}
                       className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5"
                     >
                       <Cable className="w-3.5 h-3.5" />
@@ -1403,7 +1471,10 @@ export default function App() {
                     </span>
                   </>
                 )}
-                <span className="text-slate-500">Le type de câble se déduit des deux ports. Échap pour quitter.</span>
+                <span className="text-slate-500">
+                  Jarretière dans la salle (25 m au plus). Pour changer de salle, branchez sur un tiroir de rocade : la
+                  rocade prolonge d&apos;office. Échap pour quitter.
+                </span>
               </div>
             </div>
           )}
@@ -1833,9 +1904,8 @@ export default function App() {
               }
             }}
             onStartPatchFromPort={(equipmentId, portId) => {
-              setPatchingDraftSource({ equipmentId, portId });
-              setIsPatchingMode(true);
-              setActiveOverlay('patching');
+              // Mêmes contrôles qu'en 3D : un port en défaut, réservé ou plein est refusé
+              if (startPatchFrom({ equipmentId, portId })) setActiveOverlay('patching');
             }}
             onClose={() => setActiveOverlay('none')}
           />

@@ -59,6 +59,8 @@ export interface TrunkStrand {
   tubeColor: (typeof FIBER_COLOR_CODE)[number];
   fiberColor: (typeof FIBER_COLOR_CODE)[number];
   used: boolean;
+  // Bouts de la rocade brassés devant sur ce brin : 1 = à moitié branché, 2 = route complète
+  patchedEnds: number;
   circuitReference?: string;
 }
 
@@ -75,6 +77,7 @@ export interface TrunkCable {
   lengthMeters: number;
   strands: TrunkStrand[];
   usedCount: number;
+  completeCount: number;
 }
 
 export function listTrunkCables(site: TelecomSite): TrunkCable[] {
@@ -100,17 +103,17 @@ export function listTrunkCables(site: TelecomSite): TrunkCable[] {
     for (let n = 1; n <= capacity; n++) {
       const portNumber = Math.ceil(n / 2);
       const isSecondOfPair = n % 2 === 0;
-      let used = false;
+      let patchedEnds = 0;
       let circuitReference: string | undefined;
       for (const eq of [eqA, eqB]) {
         const port = eq.ports.find((p) => p.number === portNumber);
         const front = port?.connectedFiberId && site.fibers.find((f) => f.id === port.connectedFiberId);
         if (!front) continue;
         if (isSecondOfPair && front.polarity === 'Mono-Fibre (1FO Simplex)') continue;
-        used = true;
+        patchedEnds++;
         circuitReference ??= circuitOfFiber(front.id)?.reference;
       }
-      strands.push({ number: n, ...strandColors(n), used, circuitReference });
+      strands.push({ number: n, ...strandColors(n), used: patchedEnds > 0, patchedEnds, circuitReference });
     }
 
     cables.push({
@@ -126,6 +129,7 @@ export function listTrunkCables(site: TelecomSite): TrunkCable[] {
       lengthMeters: first.lengthMeters,
       strands,
       usedCount: strands.filter((s) => s.used).length,
+      completeCount: strands.filter((s) => s.patchedEnds === 2).length,
     });
   }
   return cables.sort((a, b) => a.code.localeCompare(b.code));

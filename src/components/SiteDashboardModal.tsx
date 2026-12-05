@@ -105,6 +105,7 @@ function TrunkStrandsCard({ cable, onPick }: { cable: TrunkCable; onPick: () => 
             <span className="text-sm text-slate-500">/{cable.capacity}</span>
           </div>
           <div className="text-[11px] text-slate-400">brins utilisés</div>
+          <div className="text-[11px] text-emerald-300">dont {cable.completeCount} en route complète</div>
         </div>
       </div>
       <div className="space-y-2">
@@ -122,10 +123,18 @@ function TrunkStrandsCard({ cable, onPick }: { cable: TrunkCable; onPick: () => 
                 <span
                   key={s.number}
                   title={`Brin ${s.number} (${s.fiberColor.name.toLowerCase()}) : ${
-                    s.used ? `utilisé${s.circuitReference ? ` par ${s.circuitReference}` : ''}` : 'libre'
-                  }`}
+                    s.patchedEnds === 2
+                      ? 'route optique complète'
+                      : s.patchedEnds === 1
+                      ? 'à moitié branché (jarretière d’un seul côté)'
+                      : 'libre'
+                  }${s.circuitReference ? `, circuit ${s.circuitReference}` : ''}`}
                   className={`relative w-6 h-6 rounded-md flex items-center justify-center text-[9px] font-mono font-semibold ${
-                    s.used ? 'ring-2 ring-amber-400' : 'opacity-35'
+                    s.patchedEnds === 2
+                      ? 'ring-2 ring-emerald-400'
+                      : s.patchedEnds === 1
+                      ? 'ring-2 ring-amber-400'
+                      : 'opacity-35'
                   }`}
                   style={{
                     background: s.fiberColor.hex,
@@ -444,7 +453,7 @@ export function SiteDashboardModal({ site, onClose, onSelectEntity }: SiteDashbo
             <>
               <p className="text-xs text-slate-400">
                 Chaque rocade est un câble multi-fibres. Le port n d’un tiroir utilise les brins 2n-1 et 2n ; en
-                mono-fibre, seul le premier. Les brins utilisés sont entourés ; survolez un brin pour voir son circuit.
+                mono-fibre, seul le premier. Entouré en ambre : brin à moitié branché (jarretière d’un seul côté) ; en vert : route optique complète (jarretière des deux côtés). Survolez un brin pour voir son circuit.
               </p>
               <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-400">
                 {FIBER_COLOR_CODE.map((c, i) => (
