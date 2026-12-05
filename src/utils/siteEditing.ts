@@ -1,4 +1,4 @@
-import type { TelecomSite } from '../types/telecom';
+import type { FiberConnection, PolarityMode, RoomType, TelecomSite, TrunkCapacityFO } from '../types/telecom';
 
 // Suppressions : un équipement emporte les fibres qui y sont branchées ; une baie emporte
 // ses équipements. Les cross-connects perdent les fibres supprimées mais restent (commandes).
@@ -48,6 +48,18 @@ export function describeRemoval(
 }
 
 // Code de fibre libre (PREFIXE-NNN) : partir du nombre de fibres ne suffit pas après une suppression
+// Préfixe du code d'un nouveau câble, le même qu'il soit posé en 3D ou dans l'atelier
+export function fiberCodePrefix(
+  kind: FiberConnection['kind'],
+  polarity: PolarityMode,
+  sourceRoomType: RoomType | undefined,
+  trunkCapacity: TrunkCapacityFO
+): string {
+  if (kind === 'trunk_cable') return `CABLE-${trunkCapacity}`;
+  if (kind === 'cross_connect_jumper') return polarity.includes('Mono') ? 'JAR-XC-MONO' : 'JAR-XC-BI';
+  return sourceRoomType === 'operator' ? 'JAR-OP' : 'JAR-CLI';
+}
+
 export function uniqueFiberCode(site: TelecomSite, prefix: string): string {
   const used = new Set(site.fibers.map((f) => f.code));
   let n = site.fibers.length + 1;

@@ -38,7 +38,7 @@ import {
   pathwayDisplayName,
   suggestPathwayIds,
 } from '../utils/cableRouting';
-import { uniqueFiberCode } from '../utils/siteEditing';
+import { fiberCodePrefix, uniqueFiberCode } from '../utils/siteEditing';
 
 interface PatchingSimulatorDrawerProps {
   site: TelecomSite;
@@ -296,20 +296,17 @@ export const PatchingSimulatorDrawer: React.FC<PatchingSimulatorDrawerProps> = (
     }
 
 
-    let codePrefix = 'JAR-OS2';
+    const codePrefix = fiberCodePrefix(cableKind, polarity, sourceRoom?.type, trunkCapacity);
     let jacketHex = '#facc15';
     let responsibility: ResponsibilityOwner = 'Client Final (Baie Client)';
 
     if (cableKind === 'cross_connect_jumper') {
-      codePrefix = polarity.includes('Mono') ? 'JAR-XC-MONO' : 'JAR-XC-BI';
       jacketHex = '#f59e0b';
       responsibility = 'Hébergeur Tiers (Accès Exclusif MMR)';
     } else if (cableKind === 'trunk_cable') {
-      codePrefix = `CABLE-${trunkCapacity}`;
       jacketHex = trunkJacketHex(sourceRoom?.type, targetRoom?.type);
       responsibility = 'Hébergeur Tiers (Accès Exclusif MMR)';
     } else {
-      codePrefix = sourceRoom?.type === 'operator' ? 'JAR-OP' : 'JAR-CLI';
       jacketHex = '#facc15';
       responsibility =
         sourceRoom?.type === 'operator'

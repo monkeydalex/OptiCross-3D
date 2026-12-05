@@ -297,6 +297,7 @@ function CircuitTable({ circuits, onPick }: { circuits: CircuitSummary[]; onPick
 export function SiteDashboardModal({ site, onClose, onSelectEntity }: SiteDashboardModalProps) {
   const [tab, setTab] = useState<DashboardTab>('overview');
   const summary = useMemo(() => buildSiteSummary(site), [site]);
+  const jumperCount = site.fibers.filter((f) => f.kind !== 'trunk_cable').length;
 
   const pick = (entity: SelectedEntityRef) => {
     onSelectEntity(entity);
@@ -381,8 +382,9 @@ export function SiteDashboardModal({ site, onClose, onSelectEntity }: SiteDashbo
                 />
                 <Kpi
                   label="Câbles posés"
-                  value={`${site.fibers.length}`}
-                  detail={`${summary.trunkCount} rocades, ${site.fibers.length - summary.trunkCount} jarretières`}
+                  // Une rocade est un seul câble, quel que soit le nombre de ses brins activés
+                  value={`${summary.trunkCount + jumperCount}`}
+                  detail={`${summary.trunkCount} rocades, ${jumperCount} jarretières`}
                 />
                 <Kpi
                   label="Puissance allouée"

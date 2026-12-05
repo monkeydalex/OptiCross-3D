@@ -25,6 +25,7 @@ import {
   rotationForTileRow,
 } from '../utils/calepinageUtils';
 import { isPortInUse } from '../utils/portFaces';
+import { listTrunkCables } from '../utils/siteInsights';
 import { describeRackSlotProblem, findRackSlotProblem } from '../utils/rackSlots';
 
 interface LibraryInventoryModalProps {
@@ -80,7 +81,8 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
     0
   );
   const freePorts = totalPorts - connectedPorts;
-  const trunkCablesCount = site.fibers.filter((f) => f.kind === 'trunk_cable').length;
+  // Une rocade est un seul câble : ses brins activés au brassage ne comptent pas à part
+  const trunkCablesCount = listTrunkCables(site).length;
   const jarretieresCount = site.fibers.filter((f) => f.kind !== 'trunk_cable').length;
 
   const handleCreateModel = (e: React.FormEvent) => {

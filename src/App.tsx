@@ -59,6 +59,7 @@ import {
   ThreeSceneViewport,
   CameraPreset,
   RackFocusRequest,
+  type FocusInsets,
 } from './components/ThreeSceneViewport';
 import {
   Interactive2DPlanModal,
@@ -82,8 +83,9 @@ import {
   rocadeStrandsReleasedBy,
   trunkPeerPort,
 } from './utils/patchRules';
-import { estimateCableLength, suggestPathwayIds } from './utils/cableRouting';
+import { estimateCableLength, portPoint, suggestPathwayIds } from './utils/cableRouting';
 import { IS_TOUCH, UNDO_HINT } from './utils/touch';
+import { fiberCodePrefix, uniqueFiberCode } from './utils/siteEditing';
 import {
   clearSavedSite,
   downloadSiteFile,
@@ -431,8 +433,9 @@ export default function App() {
     setInspectedPort3D(null);
     setIsPatchingMode(true);
     setPatchingDraftSource(ref);
+    framePatchSource(ref, activeOverlay === 'patching');
     setPatchingBannerMsg({
-      text: `Départ : ${portDisplayName(ref)}. Cliquez sur un port vert de la même salle pour le relier.`,
+      text: `Départ : ${portDisplayName(ref)}. ${IS_TOUCH ? 'Touchez' : 'Cliquez sur'} un port vert de la même salle pour le relier.`,
       tone: 'success',
     });
     return true;
@@ -496,16 +499,8 @@ export default function App() {
     const isMmr = srcRoom?.type === 'mmr' && dstRoom?.type === 'mmr';
     // Capacité de la rocade : celle du tiroir d'extrémité (12FO côté client, 24FO côté opérateur)
     const trunkCapacity = srcEq.trunkCapacity || dstEq.trunkCapacity || '24FO';
-    // Numéro libre : fibers.length + 1 redonnait un code déjà pris après un débranchement
-    let codeSeq = site.fibers.length + 1;
-    const usedCodes = new Set(site.fibers.map((f) => f.code));
-    const codeFor = (n: number) =>
-      kind === 'trunk_cable'
-        ? `CABLE-${trunkCapacity}-${String(n).padStart(3, '0')}`
-        : kind === 'cross_connect_jumper'
-        ? `JAR-XC-${String(n).padStart(3, '0')}`
-        : `JAR-OS2-${String(n).padStart(3, '0')}`;
-    while (usedCodes.has(codeFor(codeSeq))) codeSeq++;
+    // Même nommage que l'atelier, numéro libre
+    const code = uniqueFiberCode(site, fiberCodePrefix(kind, patchPolarity, srcRoom?.type, trunkCapacity));
 
     // Chemins, longueur et perte calculés d'après le trajet réel (au lieu de valeurs fixes)
     const pathwayIds =
@@ -533,7 +528,7 @@ export default function App() {
           : kind === 'cross_connect_jumper'
           ? `Jarretière Cross-Connect MMR ${polarityShort} (${srcEq.code} ${srcPort.label} ↔ ${dstEq.code} ${dstPort.label})`
           : `Jarretière Optique Intra-Salle ${polarityShort} (${srcEq.code} ${srcPort.label} → ${dstEq.code} ${dstPort.label})`,
-      code: codeFor(codeSeq),
+      code,
       kind,
       sourceEquipmentId: srcEq.id,
       sourcePortId: srcPort.id,
@@ -860,9 +855,32 @@ export default function App() {
     }));
   };
 
-  const handleFocusRack3D = (rackId: string, side: 'front' | 'rear', rightInsetPx?: number) => {
-    setRackFocusRequest({ rackId, side, timestamp: Date.now(), rightInsetPx });
+  const handleFocusRack3D = (rackId: string, side: 'front' | 'rear', insets?: FocusInsets) => {
+    setRackFocusRequest({ rackId, side, timestamp: Date.now(), insets });
   };
+
+  // Brassage : cadrer la baie du port de départ dans la partie de la scène que les panneaux
+  // laissent visible (assistant en haut à gauche sur bureau, en bas sur téléphone ; atelier à droite)
+  const framePatchSource = (ref: { equipmentId: string }, atelierOpen: boolean) => {
+    const eq = site.equipments.find((e) => e.id === ref.equipmentId);
+    const rack = site.racks.find((r) => r.id === eq?.rackId);
+    if (!eq || !rack) return;
+    const narrow = window.innerWidth < 768;
+    handleFocusRack3D(rack.id, 'front', {
+      top: narrow ? 0 : 220,
+      bottom: narrow ? Math.round(window.innerHeight * 0.45) + 48 : 0,
+      right: atelierOpen && !narrow ? Math.min(window.innerWidth, 510) : 0,
+      // Petit écran : viser juste au-dessus de l'équipement de départ plutôt que toute la baie ;
+      // il reste visible en bas, avec les équipements placés au-dessus (souvent les tiroirs)
+      focusY: narrow ? portPoint(rack, eq.uPosition, eq.uHeight, 'front')[1] + 0.35 : undefined,
+    });
+  };
+
+  // L'atelier s'ouvre ou se ferme pendant un brassage : recadrer la baie de départ (seul le
+  // changement de panneau déclenche ce recadrage)
+  useEffect(() => {
+    if (isPatchingMode && patchingDraftSource) framePatchSource(patchingDraftSource, activeOverlay === 'patching');
+  }, [activeOverlay]);
 
   // Depuis la recherche ou le tableau de bord : sélectionne l'élément, ouvre sa fiche
   // et amène la caméra dessus (la baie qui le contient pour un équipement ou un port)
@@ -879,7 +897,7 @@ export default function App() {
     const equipmentId = entity.kind === 'equipment' ? entity.id : entity.kind === 'port' ? entity.equipmentId : undefined;
     const rackId = site.equipments.find((eq) => eq.id === equipmentId)?.rackId;
     // L'éditeur (460 px au plus) s'ouvre à droite par-dessus la scène
-    if (rackId) handleFocusRack3D(rackId, 'front', Math.min(window.innerWidth, 460));
+    if (rackId) handleFocusRack3D(rackId, 'front', { right: Math.min(window.innerWidth, 460) });
     else if (entity.kind === 'fiber' || entity.kind === 'pathway') setCameraPreset('site_overview');
   };
 

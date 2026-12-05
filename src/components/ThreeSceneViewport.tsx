@@ -36,8 +36,17 @@ export interface RackFocusRequest {
   rackId: string;
   side: 'front' | 'rear';
   timestamp: number;
-  // Largeur (px) d'un panneau ouvert à droite par-dessus la scène : la baie est cadrée à sa gauche
-  rightInsetPx?: number;
+  // Panneaux ouverts par-dessus la scène (px) : la baie est cadrée dans la partie restée visible
+  insets?: FocusInsets;
+}
+
+export interface FocusInsets {
+  top?: number;
+  right?: number;
+  bottom?: number;
+  // Hauteur (m) à viser au lieu du milieu de la baie : sur petit écran, la baie entière ne
+  // tient pas dans la place laissée par les panneaux, on cadre alors l'équipement concerné
+  focusY?: number;
 }
 
 interface ThreeSceneViewportProps {
@@ -435,24 +444,38 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
   }, [mouseLeftMode]);
 
   // Helper to focus a specific rack on either its Baie Avant ('front') or Baie Arrière ('rear')
-  const focusRackSide = (rk: Rack, side: 'front' | 'rear', rightInsetPx = 0) => {
+  const focusRackSide = (rk: Rack, side: 'front' | 'rear', insets: FocusInsets = {}) => {
     const goal = cameraGoalRef.current;
     const isFlipped = Math.abs(rk.rotationY) > 0.1;
     // Standard rack has Avant at +Z and Arrière at -Z
     const zOffset = (side === 'front' ? 2.6 : -2.6) * (isFlipped ? -1 : 1);
-    goal.pos.set(rk.position3D[0], 1.85, rk.position3D[2] + zOffset);
-    goal.target.set(rk.position3D[0], 1.18, rk.position3D[2]);
-    // Panneau à droite : décaler caméra et cible vers la droite pour que la baie se place au
-    // centre de la partie encore visible de la scène
+    const focusY = insets.focusY ?? 1.18;
+    goal.pos.set(rk.position3D[0], focusY + 0.67, rk.position3D[2] + zOffset);
+    goal.target.set(rk.position3D[0], focusY, rk.position3D[2]);
+    // Panneaux par-dessus la scène : reculer pour que la baie tienne dans la hauteur restée
+    // visible, puis décaler caméra et cible pour la placer au centre de cette partie
     const { camera, renderer } = sceneObjectsRef.current;
     const viewWidth = renderer?.domElement.clientWidth ?? 0;
-    if (camera && viewWidth > 0 && rightInsetPx > 0 && rightInsetPx < viewWidth * 0.6) {
-      const forward = goal.target.clone().sub(goal.pos);
-      const halfWidth = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * forward.length() * camera.aspect;
-      const right = forward.cross(camera.up).normalize();
-      const shift = (rightInsetPx / viewWidth) * halfWidth;
-      goal.pos.addScaledVector(right, shift);
-      goal.target.addScaledVector(right, shift);
+    const viewHeight = renderer?.domElement.clientHeight ?? 0;
+    if (camera && viewWidth > 0 && viewHeight > 0) {
+      const fx = (insets.right ?? 0) < viewWidth * 0.6 ? (insets.right ?? 0) / viewWidth : 0;
+      const fTop = (insets.top ?? 0) / viewHeight;
+      const fBottom = (insets.bottom ?? 0) / viewHeight;
+      const visibleHeight = 1 - fTop - fBottom;
+      if (visibleHeight > 0.3 && (fx > 0 || fTop > 0 || fBottom > 0)) {
+        // Reculer pour que la baie tienne, sauf si l'on vise un équipement : en reculant, la
+        // caméra passerait derrière les baies voisines
+        if (insets.focusY === undefined) goal.pos.sub(goal.target).multiplyScalar(1 / visibleHeight).add(goal.target);
+        const forward = goal.target.clone().sub(goal.pos);
+        const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * forward.length();
+        const right = forward.clone().cross(camera.up).normalize();
+        const up = right.clone().cross(forward).normalize();
+        const shift = right
+          .multiplyScalar(fx * halfHeight * camera.aspect)
+          .addScaledVector(up, (fTop - fBottom) * halfHeight);
+        goal.pos.add(shift);
+        goal.target.add(shift);
+      }
     }
     goal.active = true;
     setViewSide(side);
@@ -524,7 +547,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     if (!rackFocusRequest) return;
     const rk = site.racks.find((r) => r.id === rackFocusRequest.rackId);
     if (rk) {
-      focusRackSide(rk, rackFocusRequest.side, rackFocusRequest.rightInsetPx);
+      focusRackSide(rk, rackFocusRequest.side, rackFocusRequest.insets);
     }
   }, [rackFocusRequest, site.racks]);
 
@@ -740,7 +763,13 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     // Port visé : celui touché par le rayon, sinon (en brassage) le port le plus proche du point
     // touché sur la façade de l'équipement, pour qu'un clic un peu à côté ne rate pas sa cible.
     const SNAP_TO_PORT_M = 0.06;
-    const pickTarget = (hits: THREE.Intersection[]): THREE.Object3D => {
+    const pickTarget = (allHits: THREE.Intersection[]): THREE.Object3D => {
+      // En brassage, on vise des ports : câbles, chemins de câbles et étiquettes qui passent
+      // devant ne bloquent pas le clic
+      const aimable = stateRef.current.isPatchingMode
+        ? allHits.filter((h) => ['port', 'equipment'].includes(h.object.userData?.entityRef?.kind))
+        : allHits;
+      const hits = aimable.length > 0 ? aimable : allHits;
       const topDist = hits[0].distance;
       const portHit = hits.find(
         (h) => h.distance <= topDist + 0.14 && h.object.userData?.entityRef?.kind === 'port'

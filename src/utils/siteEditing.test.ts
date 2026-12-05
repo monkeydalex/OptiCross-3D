@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { INITIAL_TELECOM_SITE, syncSitePortStatuses } from '../data/initialSiteData';
-import { describeRemoval, removeEquipment, removeRack, uniqueFiberCode } from './siteEditing';
+import { describeRemoval, fiberCodePrefix, removeEquipment, removeRack, uniqueFiberCode } from './siteEditing';
 import { createHistory, recordChange, redo, undo } from './history';
 
 const site = syncSitePortStatuses(INITIAL_TELECOM_SITE);
@@ -89,5 +89,14 @@ describe('historique Annuler / Rétablir', () => {
     for (let i = 0; i < 80; i++) h = recordChange(h, i, 50);
     expect(h.past).toHaveLength(50);
     expect(h.past[0]).toBe(30);
+  });
+});
+
+describe('nom d’un nouveau câble, le même en 3D et dans l’atelier', () => {
+  test('jarretière de salle opérateur ou client, cross-connect, rocade', () => {
+    expect(fiberCodePrefix('patch_cord', 'Bi-Fibre (2FO Duplex)', 'operator', '24FO')).toBe('JAR-OP');
+    expect(fiberCodePrefix('patch_cord', 'Mono-Fibre (1FO Simplex)', 'client', '12FO')).toBe('JAR-CLI');
+    expect(fiberCodePrefix('cross_connect_jumper', 'Mono-Fibre (1FO Simplex)', 'mmr', '24FO')).toBe('JAR-XC-MONO');
+    expect(fiberCodePrefix('trunk_cable', 'Bi-Fibre (2FO Duplex)', 'operator', '12FO')).toBe('CABLE-12FO');
   });
 });
