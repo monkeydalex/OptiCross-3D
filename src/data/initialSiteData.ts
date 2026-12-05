@@ -425,7 +425,7 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
       uHeight: 2,
       trunkCapacity: '12FO',
       colorHex: '#1e293b',
-      ports: createPorts('MMR-TIROIR-CLI-12FO', 12, 'LC/APC', 'front_patch', 1310, true),
+      ports: createPorts('MMR-TIROIR-CLI-12FO', 6, 'LC/APC', 'front_patch', 1310, true),
       customAttributes: [
         { id: 'eq7-1', key: 'Câble Arrière Terminé', value: 'Arrivée du Câble 12FO depuis Salle Client (Baie Client)' },
         { id: 'eq7-2', key: 'Face Avant (Cross-Connect)', value: 'Reçoit la Jarretière Cross-Connect OS2 depuis Baie MMR Opérateur' },
@@ -444,7 +444,7 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
       uHeight: 2,
       trunkCapacity: '12FO',
       colorHex: '#1e293b',
-      ports: createPorts('MMR-TIROIR-CLI2-12FO', 12, 'LC/APC', 'front_patch', 1310, true),
+      ports: createPorts('MMR-TIROIR-CLI2-12FO', 6, 'LC/APC', 'front_patch', 1310, true),
       customAttributes: [
         { id: 'eq8-1', key: 'Câble Arrière Terminé', value: 'Arrivée du Câble 12FO n°2 depuis Salle Client (Baie Client #02), posé en aérien' },
         { id: 'eq8-2', key: 'Face Avant (Cross-Connect)', value: 'Reçoit la Jarretière Cross-Connect Mono-Fibre depuis Baie MMR Opérateur' },
@@ -465,7 +465,7 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
       uHeight: 2,
       trunkCapacity: '12FO',
       colorHex: '#0f172a',
-      ports: createPorts('TIROIR-CLI-12FO', 12, 'LC/APC', 'front_patch', 1310, true),
+      ports: createPorts('TIROIR-CLI-12FO', 6, 'LC/APC', 'front_patch', 1310, true),
       customAttributes: [
         { id: 'eq9-1', key: 'Câble Arrière Rattaché', value: 'CÂBLE ROCADE 12FO OS2 <- Salle MMR (BAIE-MMR-CLI)' },
         { id: 'eq9-2', key: 'Responsabilité Câble 12FO', value: 'Hébergeur Tiers (Déploiement inter-salles)' },
@@ -502,7 +502,7 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
       uHeight: 2,
       trunkCapacity: '12FO',
       colorHex: '#0f172a',
-      ports: createPorts('TIROIR-CLI2-12FO', 12, 'LC/APC', 'front_patch', 1310, true),
+      ports: createPorts('TIROIR-CLI2-12FO', 6, 'LC/APC', 'front_patch', 1310, true),
       customAttributes: [
         { id: 'eq11-1', key: 'Câble Arrière Rattaché', value: 'CÂBLE ROCADE 12FO n°2 OS2 <- Salle MMR (BAIE-MMR-CLI), posé en aérien' },
         { id: 'eq11-2', key: 'Responsabilité Câble 12FO', value: 'Hébergeur Tiers (Déploiement inter-salles)' },
@@ -1080,7 +1080,7 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
       manufacturer: 'Panduit',
       model: 'Opticom 2U 12FO OS2 Monomode LC/APC',
       uHeight: 2,
-      defaultPortCount: 12,
+      defaultPortCount: 6,
       defaultConnector: 'LC/APC',
       defaultRole: 'front_patch',
       trunkCapacity: '12FO',
@@ -1096,7 +1096,7 @@ export const INITIAL_TELECOM_SITE: TelecomSite = {
       manufacturer: 'CommScope',
       model: 'FACT 2U 48FO OS2 SC/APC',
       uHeight: 2,
-      defaultPortCount: 12,
+      defaultPortCount: 24,
       defaultConnector: 'SC/APC',
       defaultRole: 'front_patch',
       trunkCapacity: '48FO',

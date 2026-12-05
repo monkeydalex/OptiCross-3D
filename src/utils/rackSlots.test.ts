@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { INITIAL_TELECOM_SITE } from '../data/initialSiteData';
-import { findRackSlotProblem } from './rackSlots';
+import { findRackSlotProblem, nextFreeU } from './rackSlots';
 
 const site = INITIAL_TELECOM_SITE;
 
@@ -27,5 +27,18 @@ describe('emplacements U dans une baie', () => {
 
   test("ignore l'équipement qu'on déplace", () => {
     expect(findRackSlotProblem(site, 'rack-op-01', 22, 2, 'eq-op-swag')).toBeNull();
+  });
+});
+
+describe('prochain emplacement libre', () => {
+  test('saute le SWAG (U22-U23) et l’équipement qu’on vient de poser', () => {
+    expect(nextFreeU(site, 'rack-op-01', 2, 20)).toBe(20);
+    expect(nextFreeU(site, 'rack-op-01', 2, 20, [{ uPosition: 20, uHeight: 2 }])).toBe(24);
+  });
+
+  test('repart du bas de la baie après le haut, null si la baie est pleine', () => {
+    const rack = site.racks.find((r) => r.id === 'rack-op-01');
+    expect(nextFreeU(site, 'rack-op-01', 1, (rack?.uTotal ?? 0) + 5)).not.toBeNull();
+    expect(nextFreeU(site, 'rack-op-01', 1, 1, [{ uPosition: 1, uHeight: rack?.uTotal ?? 0 }])).toBeNull();
   });
 });

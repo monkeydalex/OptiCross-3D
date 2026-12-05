@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { INITIAL_TELECOM_SITE, syncSitePortStatuses } from '../data/initialSiteData';
-import { describeRemoval, fiberCodePrefix, removeEquipment, removeRack, uniqueFiberCode } from './siteEditing';
+import {
+  defaultEquipmentCode,
+  describeRemoval,
+  fiberCodePrefix,
+  fitPatchPanelPorts,
+  patchPanelPortCount,
+  removeEquipment,
+  removeRack,
+  uniqueFiberCode,
+} from './siteEditing';
+import type { Equipment, TelecomSite } from '../types/telecom';
 import { createHistory, recordChange, redo, undo } from './history';
 
 const site = syncSitePortStatuses(INITIAL_TELECOM_SITE);
@@ -98,5 +108,77 @@ describe('nom d’un nouveau câble, le même en 3D et dans l’atelier', () => 
     expect(fiberCodePrefix('patch_cord', 'Mono-Fibre (1FO Simplex)', 'client', '12FO')).toBe('JAR-CLI');
     expect(fiberCodePrefix('cross_connect_jumper', 'Mono-Fibre (1FO Simplex)', 'mmr', '24FO')).toBe('JAR-XC-MONO');
     expect(fiberCodePrefix('trunk_cable', 'Bi-Fibre (2FO Duplex)', 'operator', '12FO')).toBe('CABLE-12FO');
+  });
+});
+
+describe('ports d’un tiroir selon sa capacité (LC duplex : 2 fibres par port)', () => {
+  test('nombre de ports', () => {
+    expect(patchPanelPortCount('6FO')).toBe(3);
+    expect(patchPanelPortCount('12FO')).toBe(6);
+    expect(patchPanelPortCount('24FO')).toBe(12);
+    expect(patchPanelPortCount('48FO')).toBe(24);
+    expect(patchPanelPortCount('72FO')).toBe(36);
+  });
+
+  test('le site d’exemple est déjà conforme', () => {
+    expect(fitPatchPanelPorts(INITIAL_TELECOM_SITE)).toBe(INITIAL_TELECOM_SITE);
+  });
+
+  const CODE = 'MMR-TIROIR-CLI-12FO';
+  // Ancienne sauvegarde : le tiroir 12FO avait 12 ports
+  const withPorts = (count: number, patch: (eq: Equipment) => Equipment = (eq) => eq): TelecomSite => ({
+    ...INITIAL_TELECOM_SITE,
+    equipments: INITIAL_TELECOM_SITE.equipments.map((eq) => {
+      if (eq.code !== CODE) return eq;
+      const model = eq.ports[0];
+      const ports = Array.from({ length: count }, (_, i) => {
+        const nn = String(i + 1).padStart(2, '0');
+        return eq.ports[i] ?? { ...model, id: `${CODE}-P${nn}`, number: i + 1, label: `Port ${nn}`, status: 'free' as const, connectedFiberId: undefined, rearConnectedFiberId: undefined };
+      });
+      return patch({ ...eq, ports });
+    }),
+  });
+  const portsOf = (site: TelecomSite) => site.equipments.find((e) => e.code === CODE)?.ports ?? [];
+
+  test('les ports libres en trop sont retirés', () => {
+    expect(portsOf(fitPatchPanelPorts(withPorts(12))).map((p) => p.number)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  test('un port en trop encore brassé est gardé', () => {
+    const site = withPorts(12, (eq) => ({
+      ...eq,
+      ports: eq.ports.map((p) => (p.number === 9 ? { ...p, connectedFiberId: 'fib-x' } : p)),
+    }));
+    expect(portsOf(fitPatchPanelPorts(site))).toHaveLength(9);
+  });
+
+  test('les modèles de tiroir de la bibliothèque sont alignés', () => {
+    const old: TelecomSite = {
+      ...INITIAL_TELECOM_SITE,
+      library: INITIAL_TELECOM_SITE.library.map((tpl) => ({ ...tpl, defaultPortCount: 12 })),
+    };
+    const counts = fitPatchPanelPorts(old).library.map((tpl) => [tpl.trunkCapacity ?? '-', tpl.defaultPortCount]);
+    expect(counts).toContainEqual(['12FO', 6]);
+    expect(counts).toContainEqual(['48FO', 24]);
+    expect(counts).toContainEqual(['-', 12]); // équipement actif : inchangé
+  });
+
+  test('les ports manquants sont ajoutés avec des identifiants uniques', () => {
+    const site = withPorts(6, (eq) => ({ ...eq, trunkCapacity: '48FO' }));
+    const ports = portsOf(fitPatchPanelPorts(site));
+    expect(ports).toHaveLength(24);
+    expect(new Set(ports.map((p) => p.id)).size).toBe(24);
+    expect(ports[23]).toMatchObject({ id: `${CODE}-P24`, number: 24, label: 'Port 24', status: 'free' });
+  });
+});
+
+describe('code par défaut d’un équipement installé', () => {
+  test('baie + type + position, avec suffixe si déjà pris', () => {
+    expect(defaultEquipmentCode(INITIAL_TELECOM_SITE, 'BAIE-X', 'patch_panel', 6)).toBe('BAIE-X-TIROIR-U06');
+    const site = {
+      ...INITIAL_TELECOM_SITE,
+      equipments: INITIAL_TELECOM_SITE.equipments.map((e, i) => (i === 0 ? { ...e, code: 'BAIE-X-EQ-U06' } : e)),
+    };
+    expect(defaultEquipmentCode(site, 'BAIE-X', 'router', 6)).toBe('BAIE-X-EQ-U06-2');
   });
 });

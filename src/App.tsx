@@ -71,7 +71,6 @@ import { EntityEditorDrawer } from './components/EntityEditorDrawer';
 import { HelpModal } from './components/HelpModal';
 import { SiteDashboardModal } from './components/SiteDashboardModal';
 import { GlobalSearch } from './components/GlobalSearch';
-import { trunkJacketHex } from './utils/fiberColors';
 import {
   checkPatch,
   checkPatchSource,
@@ -85,7 +84,13 @@ import {
 } from './utils/patchRules';
 import { estimateCableLength, portPoint, suggestPathwayIds } from './utils/cableRouting';
 import { IS_TOUCH, UNDO_HINT } from './utils/touch';
-import { fiberCodePrefix, uniqueFiberCode } from './utils/siteEditing';
+import {
+  defaultEquipmentCode,
+  fiberCodePrefix,
+  fitPatchPanelPorts,
+  patchPanelPortCount,
+  uniqueFiberCode,
+} from './utils/siteEditing';
 import {
   clearSavedSite,
   downloadSiteFile,
@@ -164,7 +169,7 @@ function loadPanelsVisibility(): PanelsVisibility {
 export default function App() {
   // Au démarrage : le travail sauvegardé dans le navigateur, sinon le site d'exemple
   const [site, setSite] = useState<TelecomSite>(() =>
-    syncSitePortStatuses(loadSavedSite() ?? INITIAL_TELECOM_SITE)
+    syncSitePortStatuses(fitPatchPanelPorts(loadSavedSite() ?? INITIAL_TELECOM_SITE))
   );
 
   // Sauvegarde automatique à chaque modification du site
@@ -231,6 +236,7 @@ export default function App() {
   const [pulseSpeed, setPulseSpeed] = useState<number>(1.2);
   const [showPathways, setShowPathways] = useState<boolean>(true);
   const [showUnderfloor, setShowUnderfloor] = useState<boolean>(false);
+  const [showCalepinage, setShowCalepinage] = useState<boolean>(false);
   // Rocades en surbrillance : toutes les rocades inter-salles ressortent, le reste s'estompe
   const [highlightTrunks, setHighlightTrunks] = useState<boolean>(false);
   // Halo lumineux de la scène 3D : désactivable sur un ordinateur peu puissant, choix mémorisé
@@ -480,6 +486,9 @@ export default function App() {
       return;
     }
     const kind = check.kind;
+    // checkPatch refuse tout changement de salle : le brassage 3D ne pose jamais de rocade
+    // (elles sont pré-câblées ou posées depuis l'atelier)
+    if (kind === 'trunk_cable') return;
 
     const srcEq = site.equipments.find(
       (e) => e.id === patchingDraftSource.equipmentId
@@ -497,17 +506,15 @@ export default function App() {
     if (!srcPort || !dstPort) return;
 
     const isMmr = srcRoom?.type === 'mmr' && dstRoom?.type === 'mmr';
-    // Capacité de la rocade : celle du tiroir d'extrémité (12FO côté client, 24FO côté opérateur)
-    const trunkCapacity = srcEq.trunkCapacity || dstEq.trunkCapacity || '24FO';
-    // Même nommage que l'atelier, numéro libre
-    const code = uniqueFiberCode(site, fiberCodePrefix(kind, patchPolarity, srcRoom?.type, trunkCapacity));
+    // Même nommage que l'atelier, numéro libre (la capacité ne sert qu'aux rocades)
+    const code = uniqueFiberCode(site, fiberCodePrefix(kind, patchPolarity, srcRoom?.type, '24FO'));
 
     // Chemins, longueur et perte calculés d'après le trajet réel (au lieu de valeurs fixes)
     const pathwayIds =
       srcRack && dstRack
-        ? suggestPathwayIds(site.pathways, 'overhead', srcRack, dstRack, kind === 'trunk_cable' ? 'rear' : 'front')
+        ? suggestPathwayIds(site.pathways, 'overhead', srcRack, dstRack, 'front')
         : [];
-    const spliceCount = kind === 'trunk_cable' ? 2 : 0;
+    const spliceCount = 0;
     const lengthMeters =
       srcRack && dstRack
         ? estimateCableLength(
@@ -523,9 +530,7 @@ export default function App() {
     const newFiber: FiberConnection = {
       id: `fib-3d-${Date.now()}`,
       name:
-        kind === 'trunk_cable'
-          ? `Câble Fibre Rocade ${trunkCapacity} (${srcRack?.code} → ${dstRack?.code})`
-          : kind === 'cross_connect_jumper'
+        kind === 'cross_connect_jumper'
           ? `Jarretière Cross-Connect MMR ${polarityShort} (${srcEq.code} ${srcPort.label} ↔ ${dstEq.code} ${dstPort.label})`
           : `Jarretière Optique Intra-Salle ${polarityShort} (${srcEq.code} ${srcPort.label} → ${dstEq.code} ${dstPort.label})`,
       code,
@@ -536,11 +541,8 @@ export default function App() {
       targetPortId: dstPort.id,
       fiberMode: 'OS2',
       polarity: patchPolarity,
-      trunkCapacity: kind === 'trunk_cable' ? trunkCapacity : undefined,
-      activeStrandsUsed:
-        kind === 'trunk_cable' ? `Brins FO #01 & FO #02 sur ${trunkCapacity}` : undefined,
       responsibility:
-        kind === 'trunk_cable' || isMmr
+        isMmr
           ? 'Hébergeur Tiers (Accès Exclusif MMR)'
           : srcRoom?.type === 'operator'
           ? 'Opérateur Télécom'
@@ -548,9 +550,7 @@ export default function App() {
       connectorA: srcPort.connector,
       connectorB: dstPort.connector,
       JacketColorHex:
-        kind === 'trunk_cable'
-          ? trunkJacketHex(srcRoom?.type, dstRoom?.type)
-          : kind === 'cross_connect_jumper'
+        kind === 'cross_connect_jumper'
           ? '#f59e0b'
           : '#facc15',
       lengthMeters,
@@ -612,7 +612,7 @@ export default function App() {
 
   // Remplace le site affiché (fichier ouvert ou site d'exemple) et repart d'une sélection neutre
   const replaceSite = (next: TelecomSite) => {
-    setSite(syncSitePortStatuses(next));
+    setSite(syncSitePortStatuses(fitPatchPanelPorts(next)));
     setSelectedCrossConnectId(next.crossConnects[0]?.id ?? '');
     setCustomTracedFiberIds(null);
     setSelectedEntity(null);
@@ -733,14 +733,19 @@ export default function App() {
       const tpl = prev.library.find((l) => l.id === templateId);
       if (!tpl || tpl.stockAvailable <= 0) return prev;
 
-      const eqNum = String(prev.equipments.length + 1).padStart(2, '0');
+      const rack = prev.racks.find((r) => r.id === rackId);
+      if (!rack) return prev;
       const eqCode =
-        customCode.trim() ||
-        `${tpl.category === 'patch_panel' ? 'TIROIR' : 'EQ'}-${eqNum}`;
+        customCode.trim() || defaultEquipmentCode(prev, rack.code, tpl.category, uPosition);
       const eqId = `eq-deployed-${Date.now()}`;
 
       const ports: Port[] = [];
-      for (let i = 1; i <= tpl.defaultPortCount; i++) {
+      // Tiroir : un port duplex pour 2 fibres de sa capacité
+      const portCount =
+        tpl.category === 'patch_panel' && tpl.trunkCapacity
+          ? patchPanelPortCount(tpl.trunkCapacity)
+          : tpl.defaultPortCount;
+      for (let i = 1; i <= portCount; i++) {
         const pStr = String(i).padStart(2, '0');
         ports.push({
           id: `${eqCode}-P${pStr}`,
@@ -1192,14 +1197,16 @@ export default function App() {
       )}
 
       {/* Navigation sur petit écran : la barre du haut masque les liens sous 1024 px */}
-      <nav className="lg:hidden flex items-center gap-5 overflow-x-auto px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border-b border-slate-800 z-30 shrink-0">
+      {/* Onglets coupés sur téléphone : un fondu à droite signale qu'ils défilent */}
+      <nav className="lg:hidden flex items-center gap-5 overflow-x-auto pl-4 pr-20 py-2 [mask-image:linear-gradient(to_right,black_80%,transparent)] text-xs font-medium text-slate-300 bg-slate-950 border-b border-slate-800 z-30 shrink-0">
         {navLinks}
       </nav>
 
       {/* ===================================================================== */}
       {/* MAIN 3D SPATIAL VIEWPORT                                              */}
       {/* ===================================================================== */}
-      <main className="relative flex-1 w-full h-full overflow-hidden">
+      {/* overflow-clip : la zone 3D ne défile jamais, même quand le clavier y déplace le focus */}
+      <main className="relative flex-1 w-full h-full overflow-clip">
         <ThreeSceneViewport
           site={site}
           selectedEntity={selectedEntity}
@@ -1219,6 +1226,7 @@ export default function App() {
           onSetShowLegend={(open) => setPanel('legend', open)}
           showNavPanel={panels.nav}
           showUnderfloor={showUnderfloor}
+          showCalepinage={showCalepinage}
           highlightTrunks={highlightTrunks}
           glowEffects={glowEffects}
           onSetShowNavPanel={(open) => setPanel('nav', open)}
@@ -1606,8 +1614,11 @@ export default function App() {
               </button>
             </div>
 
-            {/* Sur téléphone, le dock ne dépasse pas la moitié de l'écran et défile */}
-            <div className="bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-xl p-3.5 shadow-2xl space-y-3 max-h-[45vh] overflow-y-auto md:max-h-none md:overflow-visible">
+            {/* Sur téléphone, le dock ne dépasse pas la moitié de l'écran et défile.
+                Replié, il est inerte : la touche Tab ne va plus chercher ses boutons cachés. */}
+            <div
+              inert={dockCollapsed}
+              className="bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-xl p-3.5 shadow-2xl space-y-3 max-h-[45vh] overflow-y-auto md:max-h-none md:overflow-visible">
               {/* Row 1: Camera View Presets & End-to-End Cross-Connect Selector */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 overflow-x-auto max-w-full">
@@ -1726,6 +1737,20 @@ export default function App() {
                   >
                     <Layers className="w-3.5 h-3.5" />
                     Sous faux plancher
+                  </button>
+
+                  <button
+                    onClick={() => setShowCalepinage(!showCalepinage)}
+                    aria-pressed={showCalepinage}
+                    title="Afficher au sol le calepinage : chaque dalle de 60 × 60 cm avec son repère (lettre de colonne + numéro de rangée)"
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                      showCalepinage
+                        ? 'bg-slate-800 text-amber-300 border-amber-500/50'
+                        : 'bg-slate-950 text-slate-400 border-slate-800'
+                    }`}
+                  >
+                    <Grid3X3 className="w-3.5 h-3.5" />
+                    Repères des dalles
                   </button>
 
                   <button

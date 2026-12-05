@@ -26,7 +26,8 @@ import {
 } from '../utils/calepinageUtils';
 import { isPortInUse } from '../utils/portFaces';
 import { listTrunkCables } from '../utils/siteInsights';
-import { describeRackSlotProblem, findRackSlotProblem } from '../utils/rackSlots';
+import { patchPanelPortCount } from '../utils/siteEditing';
+import { describeRackSlotProblem, findRackSlotProblem, nextFreeU } from '../utils/rackSlots';
 
 interface LibraryInventoryModalProps {
   site: TelecomSite;
@@ -53,7 +54,10 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'catalog' | 'inventory' | 'new_model'>('catalog');
   const [selectedRackId, setSelectedRackId] = useState<string>(site.racks[0]?.id);
-  const [uPosition, setUPosition] = useState<number>(16);
+  // Position proposée : la première libre à partir de U16 (format courant 2U)
+  const [uPosition, setUPosition] = useState<number>(
+    () => nextFreeU(site, site.racks[0]?.id ?? '', 2, 16) ?? 16
+  );
   const [customEqName, setCustomEqName] = useState<string>('');
   const [customEqCode, setCustomEqCode] = useState<string>('');
 
@@ -85,6 +89,9 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
   const trunkCablesCount = listTrunkCables(site).length;
   const jarretieresCount = site.fibers.filter((f) => f.kind !== 'trunk_cable').length;
 
+  // Tiroir : un port LC duplex pour 2 fibres de sa capacité ; équipement actif : nombre libre
+  const portsForModel = modCategory === 'patch_panel' ? patchPanelPortCount(modTrunkCapacity) : modPorts;
+
   const handleCreateModel = (e: React.FormEvent) => {
     e.preventDefault();
     if (!modName.trim()) return;
@@ -95,7 +102,7 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
       manufacturer: modManufacturer,
       model: modModel,
       uHeight: modUHeight,
-      defaultPortCount: modPorts,
+      defaultPortCount: portsForModel,
       defaultConnector: modConnector,
       defaultRole: modCategory === 'patch_panel' ? 'front_patch' : 'transceiver',
       trunkCapacity: modCategory === 'patch_panel' ? modTrunkCapacity : undefined,
@@ -104,7 +111,7 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
       powerConsumptionW: modCategory === 'patch_panel' ? 0 : 420,
       description: `Équipement 100% Monomode OS2 (${
         modCategory === 'patch_panel' ? `Tête de câble ${modTrunkCapacity} ` : ''
-      }${modPorts} ports ${modConnector}).`,
+      }${portsForModel} ports ${modConnector}).`,
     };
     onAddLibraryTemplate(newTpl);
     setModName('');
@@ -273,7 +280,10 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                   </label>
                   <select
                     value={selectedRackId}
-                    onChange={(e) => setSelectedRackId(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedRackId(e.target.value);
+                      setUPosition(nextFreeU(site, e.target.value, 2, uPosition) ?? uPosition);
+                    }}
                     className="w-full px-3 py-2 text-xs bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
                   >
                     {site.racks.map((rk) => {
@@ -320,7 +330,7 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                   </label>
                   <input
                     type="text"
-                    placeholder="Ex: TIROIR-OP-02"
+                    placeholder="Par défaut : baie + position, ex. BAIE-OP-01-TIROIR-U16"
                     value={customEqCode}
                     onChange={(e) => setCustomEqCode(e.target.value)}
                     className="w-full px-3 py-2 text-xs font-mono bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
@@ -389,6 +399,11 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                           );
                           setCustomEqName('');
                           setCustomEqCode('');
+                          // Prochain emplacement libre, pour enchaîner les installations
+                          const next = nextFreeU(site, selectedRackId, tpl.uHeight, uPosition + tpl.uHeight, [
+                            { uPosition, uHeight: tpl.uHeight },
+                          ]);
+                          if (next !== null) setUPosition(next);
                         }}
                         className="flex-1 py-2 px-3 bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5"
                       >
@@ -585,9 +600,15 @@ export const LibraryInventoryModal: React.FC<LibraryInventoryModalProps> = ({
                       type="number"
                       min={4}
                       max={24}
-                      value={modPorts}
+                      value={portsForModel}
+                      disabled={modCategory === 'patch_panel'}
+                      title={
+                        modCategory === 'patch_panel'
+                          ? 'Fixé par la capacité de la rocade : un port duplex pour 2 fibres'
+                          : undefined
+                      }
                       onChange={(e) => setModPorts(Number(e.target.value))}
-                      className="w-full px-3 py-2 text-xs font-mono bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
+                      className="w-full px-3 py-2 text-xs font-mono bg-slate-900 border border-slate-700 rounded-lg text-slate-100 disabled:opacity-60"
                     />
                   </div>
                   <div>

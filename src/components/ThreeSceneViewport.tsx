@@ -15,6 +15,7 @@ import {
   FiberConnection,
 } from '../types/telecom';
 import { CROSS_CONNECT_HEX, fiberZoneHex } from '../utils/fiberColors';
+import { buildRoomCalepinageMatrix, type FloorTileCell } from '../utils/calepinageUtils';
 import { checkPatch, checkPatchSource, PATCH_KIND_LABELS, rocadePortState, type PatchCheck } from '../utils/patchRules';
 import {
   findPathwayChain,
@@ -67,6 +68,7 @@ interface ThreeSceneViewportProps {
   showLegend: boolean;
   onSetShowLegend: (open: boolean) => void;
   showUnderfloor: boolean;
+  showCalepinage: boolean;
   showNavPanel: boolean;
   onSetShowNavPanel: (open: boolean) => void;
   highlightTrunks: boolean;
@@ -265,6 +267,94 @@ function createGroundGridTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return texture;
 }
 
+// Teinte d'une dalle selon sa zone : couloirs arrière gris, rangées de baies bleues, allée de brassage ambre
+const CALEPINAGE_ZONE_HEX: Record<FloorTileCell['zoneType'], string> = {
+  rear_corridor: '#64748b',
+  rack_row_north: '#38bdf8',
+  rack_row_south: '#38bdf8',
+  front_aisle: '#f59e0b',
+};
+
+function createTileCodeTexture(code: string, accentHex: string, maxAnisotropy: number): THREE.CanvasTexture {
+  return cachedTexture(JSON.stringify(['tile-code', code, accentHex, maxAnisotropy]), () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 72px "IBM Plex Mono", monospace';
+    ctx.fillStyle = accentHex;
+    ctx.fillText(code, 128, 66);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = maxAnisotropy;
+    return texture;
+  });
+}
+
+// Dessine les 36 dalles d'une salle : cadre, teinte de zone et repère (A-01…F-06).
+// Rien n'est cliquable : le calepinage ne doit pas gêner la sélection des baies et câbles.
+function addCalepinageTiles(
+  group: THREE.Group,
+  matrix: FloorTileCell[][],
+  roomHex: string,
+  maxAnisotropy: number
+) {
+  const cells = matrix.flat();
+  const a = matrix[0]?.[0];
+  const stepX = a && matrix[0][1] ? Math.abs(matrix[0][1].worldX - a.worldX) : 0.6;
+  const stepZ = a && matrix[1] ? Math.abs(matrix[1][0].worldZ - a.worldZ) : 0.6;
+  const cellW = stepX * 0.96;
+  const cellD = stepZ * 0.96;
+  const cellGeo = new THREE.PlaneGeometry(cellW, cellD);
+  const edgeGeo = new THREE.EdgesGeometry(cellGeo);
+  const labelW = Math.min(cellW * 0.8, 0.62);
+  const labelGeo = new THREE.PlaneGeometry(labelW, labelW / 2);
+  for (const cell of cells) {
+    const zoneHex = cell.occupyingRack ? roomHex : CALEPINAGE_ZONE_HEX[cell.zoneType];
+    const x = cell.worldX;
+    const z = cell.worldZ;
+    const fill = new THREE.Mesh(
+      cellGeo,
+      new THREE.MeshBasicMaterial({
+        color: zoneHex,
+        transparent: true,
+        opacity: cell.occupyingRack ? 0.16 : 0.07,
+        depthWrite: false,
+      })
+    );
+    fill.rotation.x = -Math.PI / 2;
+    fill.position.set(x, 0.006, z);
+    group.add(fill);
+    const edge = new THREE.LineSegments(
+      edgeGeo,
+      new THREE.LineBasicMaterial({ color: zoneHex, transparent: true, opacity: 0.55 })
+    );
+    edge.rotation.x = -Math.PI / 2;
+    edge.position.set(x, 0.008, z);
+    group.add(edge);
+    // Repère lu depuis l'allée centrale ; sous une baie, il glisse vers sa face avant pour rester visible
+    const towardAisle = cell.row <= 3 ? 1 : -1;
+    const label = new THREE.Mesh(
+      labelGeo,
+      new THREE.MeshBasicMaterial({
+        map: createTileCodeTexture(cell.code, cell.occupyingRack ? '#f8fafc' : zoneHex, maxAnisotropy),
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    label.rotation.x = -Math.PI / 2;
+    if (cell.occupyingRack) label.scale.setScalar(0.7);
+    label.position.set(
+      x,
+      0.01,
+      z + (cell.occupyingRack ? towardAisle * Math.max(0, cellD / 2 - (labelW * 0.7) / 4 - 0.02) : 0)
+    );
+    group.add(label);
+  }
+}
+
 function createDatacenterTileTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return cachedTexture(`tile-${maxAnisotropy}`, () => drawDatacenterTileTexture(maxAnisotropy));
 }
@@ -329,6 +419,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
   showLegend,
   onSetShowLegend,
   showUnderfloor,
+  showCalepinage,
   showNavPanel,
   onSetShowNavPanel,
   highlightTrunks,
@@ -356,6 +447,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     onPortClickForPatching,
     isPatchingMode,
     showUnderfloor,
+    showCalepinage,
     glowEffects,
   });
 
@@ -373,6 +465,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       onPortClickForPatching,
       isPatchingMode,
       showUnderfloor,
+      showCalepinage,
       glowEffects,
     };
   }, [
@@ -388,6 +481,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     onPortClickForPatching,
     isPatchingMode,
     showUnderfloor,
+    showCalepinage,
     glowEffects,
   ]);
 
@@ -414,6 +508,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     statusLeds: { material: THREE.MeshBasicMaterial; phase: number; speed: number }[];
     explodables: ExplodablePart[];
     pathwayGroup: THREE.Group | null;
+    calepinageGroup: THREE.Group | null;
     labelsGroup: THREE.Group | null;
     groundObjects: THREE.Object3D[];
     currentExploded: number;
@@ -430,6 +525,7 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     statusLeds: [],
     explodables: [],
     pathwayGroup: null,
+    calepinageGroup: null,
     labelsGroup: null,
     groundObjects: [],
     currentExploded: 0,
@@ -972,6 +1068,9 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       if (sceneObjectsRef.current.labelsGroup) {
         sceneObjectsRef.current.labelsGroup.visible = stateRef.current.showLabels3D;
       }
+      if (sceneObjectsRef.current.calepinageGroup) {
+        sceneObjectsRef.current.calepinageGroup.visible = stateRef.current.showCalepinage;
+      }
 
       const speed = stateRef.current.pulseSpeed;
       const runners = sceneObjectsRef.current.pulseRunners;
@@ -1081,6 +1180,11 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
     dynamicRoot.add(pathwayGroup);
     sceneObjectsRef.current.pathwayGroup = pathwayGroup;
 
+    // Calepinage : dalles repérées lettre + numéro, comme sur le plan des dalles
+    const calepinageGroup = new THREE.Group();
+    dynamicRoot.add(calepinageGroup);
+    sceneObjectsRef.current.calepinageGroup = calepinageGroup;
+
     const portWorldPositions = new Map<
       string,
       {
@@ -1137,6 +1241,13 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
       roomGroup.add(floorMesh);
       // Dalles transparentes : elles ne doivent pas intercepter les clics sur les câbles dessous
       if (!showUnderfloor) interactables.push(floorMesh);
+
+      addCalepinageTiles(
+        calepinageGroup,
+        buildRoomCalepinageMatrix(room, site.racks.filter((rk) => rk.roomId === room.id)),
+        room.colorHex,
+        maxAnisotropy
+      );
 
       if (showUnderfloor) {
         // Dalle béton du plénum (faux plancher de floorElevationCm, 60 cm)
@@ -1590,20 +1701,27 @@ export const ThreeSceneViewport: React.FC<ThreeSceneViewportProps> = ({
         }
 
         // Individual 3D Optical Ports along the Front Faceplate (Enlarged for easy 3D picking)
+        // Au-delà de 12 ports (tiroir 48FO, 72FO), la façade passe sur plusieurs rangées de 12
+        const PORTS_PER_ROW = 12;
         const portCount = eq.ports.length;
+        const portRows = Math.max(1, Math.ceil(portCount / PORTS_PER_ROW));
+        const portsInRow = Math.min(portCount, PORTS_PER_ROW);
+        const rowPitch = (eqHeightM * 0.8) / portRows;
         const portSpanW = chassisW * 0.85;
         const portGeo = new THREE.BoxGeometry(
           isPatchingMode ? 0.048 : 0.042,
-          Math.min(isPatchingMode ? 0.048 : 0.04, eqHeightM * 0.65),
+          Math.min(isPatchingMode ? 0.048 : 0.04, eqHeightM * 0.65, rowPitch * 0.85),
           isPatchingMode ? 0.062 : 0.048
         );
 
         eq.ports.forEach((port: Port, pIdx: number) => {
+          const col = pIdx % PORTS_PER_ROW;
+          const row = Math.floor(pIdx / PORTS_PER_ROW);
           const px =
-            portCount > 1
-              ? -portSpanW / 2 + (pIdx / (portCount - 1)) * portSpanW
+            portsInRow > 1
+              ? -portSpanW / 2 + (col / (portsInRow - 1)) * portSpanW
               : 0;
-          const py = -eqHeightM * 0.06;
+          const py = -eqHeightM * 0.06 + ((portRows - 1) / 2 - row) * rowPitch;
           const pzFront = chassisD / 2 + (isPatchingMode ? 0.04 : 0.032);
           const pzRear = -chassisD / 2 - 0.08;
 

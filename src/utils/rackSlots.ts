@@ -34,3 +34,26 @@ export function describeRackSlotProblem(problem: RackSlotProblem, uTotal: number
         problem.equipment.uPosition + problem.equipment.uHeight - 1
       }).`;
 }
+
+// Première position U libre pour un équipement de `uHeight` unités, en cherchant à partir de `from`
+// puis en repartant du bas de la baie. `extra` : emplacements déjà pris mais pas encore dans le site
+// (l'équipement qu'on vient d'installer). null si la baie est pleine.
+export function nextFreeU(
+  site: TelecomSite,
+  rackId: string,
+  uHeight: number,
+  from: number,
+  extra: { uPosition: number; uHeight: number }[] = []
+): number | null {
+  const rack = site.racks.find((r) => r.id === rackId);
+  if (!rack) return null;
+  const busy = [...site.equipments.filter((eq) => eq.rackId === rackId), ...extra];
+  const fits = (u: number) =>
+    u + uHeight - 1 <= rack.uTotal &&
+    !busy.some((b) => u <= b.uPosition + b.uHeight - 1 && b.uPosition <= u + uHeight - 1);
+  for (let i = 0; i < rack.uTotal; i++) {
+    const u = ((Math.max(1, from) - 1 + i) % rack.uTotal) + 1;
+    if (fits(u)) return u;
+  }
+  return null;
+}
